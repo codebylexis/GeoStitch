@@ -39,6 +39,12 @@ public class Main extends SimpleApplication {
     // Vertices within this geodesic-distance tolerance are placed in the same row.
     public static final double THRESHOLD = 1e-3;
 
+    // BFGS stops once the objective improves by less than this between epochs.
+    private static final double CONVERGENCE_TOLERANCE = 1e-12;
+
+    // BFGS also stops once the gradient norm drops below this (a stationary point).
+    private static final double GRADIENT_TOLERANCE = 1e-12;
+
     private List<Vertex> verticesList;
     private final List<Params> paramsList = new ArrayList<>();
 
@@ -320,12 +326,12 @@ public class Main extends SimpleApplication {
             double meanError = sumOfErrors / (double) n;
             double currentObjectiveValue = meanError;
 
-            if (Math.abs(currentObjectiveValue - prevObjectiveValue) < 1e-12) break;
+            if (Math.abs(currentObjectiveValue - prevObjectiveValue) < CONVERGENCE_TOLERANCE) break;
 
             double gradientNorm = 0d;
             for (double grad : localGradients) gradientNorm += grad * grad;
             gradientNorm = Math.sqrt(gradientNorm);
-            if (gradientNorm < 1e-12) break;
+            if (gradientNorm < GRADIENT_TOLERANCE) break;
 
             // Compute search direction: p = -H * grad
             for (int i = 0; i < n; i++) {
