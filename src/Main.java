@@ -15,6 +15,7 @@ import com.jme3.math.Triangle;
 import com.jme3.math.Vector3f;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
+import com.jme3.scene.Node;
 import com.jme3.scene.Spatial;
 import com.jme3.scene.debug.Arrow;
 import com.jme3.scene.shape.Sphere;
@@ -75,8 +76,8 @@ public class Main extends SimpleApplication {
         Geometry geo = null;
         if (mesh instanceof Geometry) {
             geo = (Geometry) mesh;
-        } else if (mesh instanceof com.jme3.scene.Node) {
-            for (Spatial child : ((com.jme3.scene.Node) mesh).getChildren()) {
+        } else if (mesh instanceof Node) {
+            for (Spatial child : ((Node) mesh).getChildren()) {
                 if (child instanceof Geometry) { geo = (Geometry) child; break; }
             }
         }
@@ -170,10 +171,10 @@ public class Main extends SimpleApplication {
         s %= 3600;
         System.out.printf("%02d:%02d:%02d%n", h, s / 60, s % 60);
 
-        List<com.jme3.scene.Geometry> toAdd = buildVisualization(rows, boundary);
+        List<Geometry> toAdd = buildVisualization(rows, boundary);
 
         // Attach all scene objects on the render thread.
-        enqueue(() -> { for (com.jme3.scene.Geometry g : toAdd) rootNode.attachChild(g); });
+        enqueue(() -> { for (Geometry g : toAdd) rootNode.attachChild(g); });
     }
 
     /**
@@ -186,10 +187,10 @@ public class Main extends SimpleApplication {
      *   - Blue markers along the geodesic seam (boundary).
      *   - Magenta markers showing the first half of all vertices offset to the left.
      */
-    private List<com.jme3.scene.Geometry> buildVisualization(
+    private List<Geometry> buildVisualization(
             TreeMap<Double, List<Vertex>> rows, List<Vertex> boundary) {
 
-        List<com.jme3.scene.Geometry> toAdd = new ArrayList<>();
+        List<Geometry> toAdd = new ArrayList<>();
 
         int index = 0;
         for (Map.Entry<Double, List<Vertex>> entry : rows.entrySet()) {
@@ -200,7 +201,7 @@ public class Main extends SimpleApplication {
                 Vertex vi = r.get(i);
 
                 // Arrow showing the gradient of g at this vertex.
-                com.jme3.scene.Geometry gArrow = new com.jme3.scene.Geometry(
+                Geometry gArrow = new Geometry(
                         "gradG", new Arrow(new Vector3f(vi.gradG)));
                 Material gmat = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
                 gmat.getAdditionalRenderState().setWireframe(true);
@@ -214,14 +215,14 @@ public class Main extends SimpleApplication {
                 ColorRGBA color = hslToRgb(((float) vi.f + (float) vi.g) / 2f, 0.5f, 0.5f);
 
                 // Marker on the mesh surface at the vertex position.
-                com.jme3.scene.Geometry mg = new com.jme3.scene.Geometry(
+                Geometry mg = new Geometry(
                         "marker", new Sphere(8, 8, 0.01f));
                 mg.setMaterial(solidColor(color));
                 mg.setLocalTranslation(vi.pos);
                 toAdd.add(mg);
 
                 // Marker in (g, f) parameter space, offset to the right of the mesh.
-                com.jme3.scene.Geometry mg2 = new com.jme3.scene.Geometry(
+                Geometry mg2 = new Geometry(
                         "paramMarker", new Sphere(8, 8, 0.01f));
                 mg2.setMaterial(solidColor(color));
                 mg2.setLocalTranslation(new Vector3f((float) vi.g, (float) vi.f, 0f).addLocal(3f, 0f, 0f));
@@ -232,7 +233,7 @@ public class Main extends SimpleApplication {
 
         // Mark the geodesic seam in blue.
         for (Vertex v : boundary) {
-            com.jme3.scene.Geometry mg = new com.jme3.scene.Geometry(
+            Geometry mg = new Geometry(
                     "seam", new Sphere(8, 8, 0.01f));
             mg.setMaterial(solidColor(new ColorRGBA(0f, 0f, 1f, 1f)));
             mg.setLocalTranslation(v.pos);
@@ -242,7 +243,7 @@ public class Main extends SimpleApplication {
         // Show the first half of all vertices as magenta dots, offset to the left.
         for (int i = 0; i < verticesList.size() / 2; i++) {
             Vertex v = verticesList.get(i);
-            com.jme3.scene.Geometry mg = new com.jme3.scene.Geometry(
+            Geometry mg = new Geometry(
                     "vert", new Sphere(8, 8, 0.01f));
             mg.setMaterial(solidColor(new ColorRGBA(1f, 0f, 1f, 1f)));
             mg.setLocalTranslation(v.pos.add(-6f, 0f, 0f));
