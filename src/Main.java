@@ -45,6 +45,9 @@ public class Main extends SimpleApplication {
     // BFGS also stops once the gradient norm drops below this (a stationary point).
     private static final double GRADIENT_TOLERANCE = 1e-12;
 
+    // Index of the row drawn in detail by buildVisualization.
+    private static final int SAMPLE_ROW = 11;
+
     private List<Vertex> verticesList;
     private final List<Params> paramsList = new ArrayList<>();
 
@@ -187,8 +190,8 @@ public class Main extends SimpleApplication {
      * Constructs all visualization geometry after the optimization has finished.
      * Returns a list of objects ready to be attached to the scene graph.
      *
-     * Three sets of objects are created:
-     *   - Colored markers on row 11 showing the (f, g) parameterization values.
+     * Four sets of objects are created:
+     *   - Colored markers on the sample row showing the (f, g) parameterization values.
      *   - Red gradient arrows (grad g) on that same row.
      *   - Blue markers along the geodesic seam (boundary).
      *   - Magenta markers showing the first half of all vertices offset to the left.
@@ -198,10 +201,11 @@ public class Main extends SimpleApplication {
 
         List<Geometry> toAdd = new ArrayList<>();
 
+        // Only one row is drawn in detail; rendering every row hides the mesh.
         int index = 0;
         for (Map.Entry<Double, List<Vertex>> entry : rows.entrySet()) {
             List<Vertex> r = entry.getValue();
-            if (index != 11) { index++; continue; }
+            if (index != SAMPLE_ROW) { index++; continue; }
 
             for (int i = 0; i < r.size(); i++) {
                 Vertex vi = r.get(i);
