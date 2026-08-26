@@ -1,10 +1,10 @@
 /** Records the final state of a BFGS optimization run for logging and comparison. */
 public class Params {
-    int totalEpochs;
-    double sumOfErrors;
-    double meanOfErrors;
-    double c;
-    double rho;
+    int totalEpochs;      // number of BFGS epochs actually run before stopping
+    double sumOfErrors;   // sum_v (rotatedGradF_v . gradG_v - 1)^2 at the final epoch
+    double meanOfErrors;  // sumOfErrors divided by the vertex count
+    double c;             // Armijo sufficient-decrease parameter used for this run
+    double rho;           // Armijo backtracking factor used for this run
 
     public void update(int totalEpochs, double sumOfErrors, double meanOfErrors, double c, double rho) {
         this.totalEpochs = totalEpochs;

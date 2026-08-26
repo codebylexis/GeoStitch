@@ -6,8 +6,8 @@ import com.jme3.math.Vector3f;
 
 /** A vertex in the triangle mesh, storing its position, adjacency, and parameterization state. */
 public class Vertex {
-    Vector3f pos;
-    List<Vertex> neighbors = new ArrayList<>();
+    Vector3f pos;                             // position in model space; also the identity of the vertex
+    List<Vertex> neighbors = new ArrayList<>(); // vertices sharing a triangle edge with this one
 
     // f: geodesic distance from seed (row coordinate).
     // g: angular coordinate computed by BFGS optimization.
@@ -16,6 +16,7 @@ public class Vertex {
 
     Vector3f gradF = new Vector3f();
     Vector3f gradG = new Vector3f();
+    // grad(f) rotated 90 degrees within the tangent plane: the direction grad(g) should match.
     Vector3f rotatedGradF = new Vector3f();
 
     boolean finalized = false;  // used by Dijkstra to mark settled vertices
