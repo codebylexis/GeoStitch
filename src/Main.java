@@ -40,7 +40,7 @@ public class Main extends SimpleApplication {
     public static final double THRESHOLD = 1e-3;
 
     private List<Vertex> verticesList;
-    private List<Params> paramsList = new ArrayList<>();
+    private final List<Params> paramsList = new ArrayList<>();
 
     public static void main(String[] args) {
         Main app = new Main();
@@ -163,8 +163,8 @@ public class Main extends SimpleApplication {
         computeG(verticesList, 10000);
         System.out.println("optimization completed");
 
-        Collections.sort(paramsList, Comparator.comparingDouble(p -> p.meanOfErrors));
-        for (Params p : paramsList) System.out.println(p.toString());
+        paramsList.sort(Comparator.comparingDouble(p -> p.meanOfErrors));
+        for (Params p : paramsList) System.out.println(p);
 
         long elapsed = System.nanoTime() - start;
         long s = elapsed / 1_000_000_000, h = s / 3600;
