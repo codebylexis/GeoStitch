@@ -6,6 +6,7 @@ public class Params {
     double c;             // Armijo sufficient-decrease parameter used for this run
     double rho;           // Armijo backtracking factor used for this run
 
+    /** Overwrites every field with the results of the latest BFGS run. */
     public void update(int totalEpochs, double sumOfErrors, double meanOfErrors, double c, double rho) {
         this.totalEpochs = totalEpochs;
         this.sumOfErrors = sumOfErrors;
