@@ -37,4 +37,9 @@ public class Vertex {
     public int hashCode() {
         return Objects.hashCode(pos);
     }
+
+    @Override
+    public String toString() {
+        return "Vertex[pos=" + pos + ", f=" + f + ", g=" + g + ", boundary=" + isBoundary + "]";
+    }
 }
