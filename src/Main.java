@@ -95,7 +95,10 @@ public class Main extends SimpleApplication {
             final Geometry finalGeo = geo;
             // Run the parameterization on a background thread so the render loop
             // is not blocked. Scene objects are added via enqueue() when done.
-            new Thread(() -> runComputation(finalGeo)).start();
+            // Daemon so closing the window mid-computation still exits the JVM.
+            Thread worker = new Thread(() -> runComputation(finalGeo), "geostitch-compute");
+            worker.setDaemon(true);
+            worker.start();
         } else {
             System.out.println("Could not find Geometry in loaded model.");
         }
