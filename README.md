@@ -58,8 +58,8 @@ bundled sphere mesh).
 gradle test
 ```
 
-Unit tests cover `areClose`, `groupByRows`, and `findClosestVertex` using
-JUnit 5.
+Unit tests cover `areClose`, `groupByRows`, and `findClosestVertex`, plus
+`Vertex` equality and `Params` bookkeeping, using JUnit 5.
 
 ## CI
 
@@ -109,7 +109,9 @@ res/
   sphere.obj    — input mesh (482 vertices, ~960 triangles)
   sphere.mtl    — material for the OBJ loader
 test/
-  MainTest.java — JUnit 5 unit tests
+  MainTest.java   — tests for the parameterization helpers
+  VertexTest.java — tests for Vertex equality and toString
+  ParamsTest.java — tests for Params.update and toString
 build.gradle    — Gradle build configuration
 ALGORITHMS.md  — detailed explanation of all algorithms and math
 ```
