@@ -58,7 +58,15 @@ run {
     }
 }
 
-// The same for the start script made by installDist and distZip, which is shared by macOS and Linux.
+// Redraws the diagrams in docs/images from the results of the program.
+tasks.register('figures', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'geostitch.ReadmeFigures'
+    args 'docs/images'
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+}
+
+// The same as in run for the start script made by installDist and distZip, which is shared by macOS and Linux.
 startScripts {
     doLast {
         unixScript.text = unixScript.text.replaceFirst(/(?m)^DEFAULT_JVM_OPTS=.*$/,

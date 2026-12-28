@@ -2,6 +2,7 @@ package geostitch.pattern;
 
 import geostitch.Parameterization;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntFunction;
 
@@ -12,29 +13,40 @@ import java.util.function.IntFunction;
  */
 public final class FabricDrift {
     private static final int POINTS = 90;
-    private static final int FIRST_ROW = 3;
+    /** Index of the row in which the points start; the first measured row is the next one. */
+    public static final int FIRST_ROW = 3;
 
     private FabricDrift() {}
 
     /** Largest RMS distance of any row, in stitches, for the steps of the pattern itself. */
     public static double ofPattern(Parameterization result) {
-        return measure(result, r -> result.pattern().steps(r));
+        return largest(perRow(result, false));
     }
 
     /** The same if all shaping were spread evenly. */
     public static double ofEvenShaping(Parameterization result) {
-        CrochetPattern pattern = result.pattern();
-        return measure(result, r -> StitchMatcher.evenSteps(pattern.stitches(r - 1), pattern.stitches(r)));
+        return largest(perRow(result, true));
     }
 
-    private static double measure(Parameterization result, IntFunction<int[]> steps) {
+    /** RMS distance in stitches for each row after {@link #FIRST_ROW}, without the last two rows. */
+    public static List<Double> perRow(Parameterization result, boolean evenShaping) {
+        CrochetPattern pattern = result.pattern();
+        return measure(result, evenShaping
+                ? r -> StitchMatcher.evenSteps(pattern.stitches(r - 1), pattern.stitches(r)) : pattern::steps);
+    }
+
+    private static double largest(List<Double> values) {
+        return values.stream().mapToDouble(Double::doubleValue).max().orElseThrow();
+    }
+
+    private static List<Double> measure(Parameterization result, IntFunction<int[]> steps) {
         List<Row> rows = result.rows();
         CrochetPattern pattern = result.pattern();
         // Positions along the row, as fractions; values beyond 0..1 are further turns.
         double[] surface = new double[POINTS];
         double[] fabric = new double[POINTS];
         for (int i = 0; i < POINTS; i++) surface[i] = fabric[i] = (i + 0.5) / POINTS;
-        double worst = 0;
+        List<Double> distances = new ArrayList<>();
         // The last rows are too short to tell one side from another.
         for (int r = FIRST_ROW + 1; r < pattern.rowCount() - 2; r++) {
             Row below = rows.get(r - 1);
@@ -51,9 +63,9 @@ public final class FabricDrift {
             // Turning a whole row does not change the shape.
             double squares = 0;
             for (int i = 0; i < POINTS; i++) squares += Math.pow(surface[i] - fabric[i] - sum / POINTS, 2);
-            worst = Math.max(worst, Math.sqrt(squares / POINTS) * pattern.stitches(r));
+            distances.add(Math.sqrt(squares / POINTS) * pattern.stitches(r));
         }
-        return worst;
+        return distances;
     }
 
     /** Where a point at position x of the row below, in stitches, comes to lie in the row above. */

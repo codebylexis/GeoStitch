@@ -241,8 +241,8 @@ like AmiGo:
    squared distances to the target places, plus a fixed cost for each increase or decrease.
 
 The tests follow points through the written stitches and along the surface. On an
-irregular shape 96 stitches around, they end up 1.3 stitches apart (RMS, worst row),
-compared to 5.7 with even shaping.
+irregular shape about 90 stitches around, they end up 1.3 stitches apart (RMS, worst row),
+compared to 5.4 with even shaping.
 
 ### The end
 

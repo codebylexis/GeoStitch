@@ -1,14 +1,17 @@
 # GeoStitch
 
-GeoStitch turns a closed 3D mesh into a written crochet pattern. It computes a
-**geodesic parameterization** of the surface, which gives every point a row and a
-position along that row, and shows the result in an interactive 3D viewer.
+[![CI](https://github.com/codebylexis/GeoStitch/actions/workflows/ci.yml/badge.svg)](https://github.com/codebylexis/GeoStitch/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Instead of flattening the mesh, which distorts it, GeoStitch follows its
-curvature: rows are curves of equal distance from a starting point, and stitches
-are spaced evenly along them. Where the surface widens the pattern increases, and
-where it narrows the pattern decreases. On shapes that are not round, the shaping is
-placed where the surface needs it.
+**GeoStitch turns a 3D model into a written crochet pattern.** Give it a closed OBJ
+mesh and a stitch size, and it works out every row, increase and decrease.
+
+![The GeoStitch viewer: a sphere covered in colored stitches, next to the same stitches laid out flat](docs/images/viewer.png)
+
+*The viewer with the bundled sphere. Left: every stitch on the surface. Right: the same
+stitches laid out flat, one line per row.*
+
+The start of the pattern for this sphere:
 
 ```
 Row 1: 6 sc in a magic ring [6]
@@ -18,47 +21,52 @@ Row 4: (2 sc, inc) × 6 [24]
 Row 5: (5 sc, inc) × 4 [28]
 ```
 
-> The math is explained in [ALGORITHMS.md](ALGORITHMS.md).
+**Contents:** [Quick start](#quick-start) · [How it works](#how-it-works) ·
+[Options](#options) · [Which models work](#which-models-work) · [Viewer](#viewer) ·
+[Development](#development)
 
----
+## Quick start
 
-## How it works
-
-| Field | Meaning | How |
-|---|---|---|
-| **f** | Row coordinate: distance from the seed vertex along the surface | Fast marching |
-| **g** | Stitch coordinate: distance along the row, starting at the seam | Linear least squares (conjugate gradients, or BFGS) |
-
-1. Read the OBJ file, check that the mesh is suitable and split triangles that are
-   large compared to a stitch.
-2. Compute `f` from the lowest vertex. If the rows would split from there, start at one
-   end of the shape instead. You can also choose the starting point.
-3. Cut the mesh open along a **seam** from the seed to the farthest vertex.
-   `g` is 0 on one side of the seam and the full row length on the other.
-4. Solve for `g`.
-5. Slice the surface into rows at multiples of the stitch height, and divide each
-   row length by the stitch width to get its stitch count.
-6. Match the stitches of neighboring rows to place the increases and decreases.
-
----
-
-## Requirements
-
-A JDK that can run Gradle 9 (17 or later). The Gradle wrapper is included, and
-Java 17, jMonkeyEngine and JUnit are downloaded on the first build if needed.
-
-## Build and run
+You need a JDK, version 17 or later. Everything else is downloaded on the first run.
 
 ```bash
+git clone https://github.com/codebylexis/GeoStitch.git
+cd GeoStitch
 ./gradlew run
 ```
 
-This opens the bundled sphere and prints its pattern. On Windows, use
-`gradlew.bat`. To use your own mesh and stitch size:
+This opens the bundled sphere and prints its pattern. On Windows, use `gradlew.bat`.
+For your own model and stitch size:
 
 ```bash
-./gradlew run --args="bunny.obj --stitch-width 0.5 --stitch-height 0.45 --export bunny.txt"
+./gradlew run --args="model.obj --stitch-width 0.5 --stitch-height 0.45 --export pattern.txt"
 ```
+
+## How it works
+
+Flattening a curved surface distorts it, so GeoStitch works on the surface itself.
+
+![Four stages on a pear-shaped model: the mesh, the distance from the start, the rows with the seam, and the stitches with increases and decreases](docs/images/pipeline.svg)
+
+1. **Mesh.** The model is checked, and triangles that are large compared to a stitch
+   are split.
+2. **Distance.** Fast marching computes `f`, the distance of every point from the start
+   along the surface.
+3. **Rows and seam.** Rows are curves of equal distance, one stitch height apart. The
+   surface is cut open along a seam, and a least-squares solver computes `g`, the
+   position along each row. Row length divided by stitch width gives the stitch count.
+4. **Stitches.** Neighboring rows are matched to place the increases and decreases.
+
+The last step matters for shapes that are not round. Spreading the increases evenly
+always gives a round result, and stitches drift away from where they belong. GeoStitch
+tracks this drift from row to row and moves the shaping to where the surface needs it:
+
+![Line chart: with evenly spread shaping stitches drift up to 5.4 stitches from their place, with GeoStitch at most 1.3](docs/images/shaping.svg)
+
+The math, the accuracy measurements and the references are in
+[ALGORITHMS.md](ALGORITHMS.md).
+
+## Options
 
 | Option | Meaning |
 |---|---|
@@ -80,7 +88,7 @@ To make a version that runs without Gradle, use `./gradlew installDist` and star
 Model units are the units of the OBJ file. For a model in centimeters, measure a
 crochet swatch and enter the size of one stitch in centimeters.
 
-## Which meshes work
+## Which models work
 
 The mesh has to be a single closed surface without handles, that is, a deformed
 sphere. Files with several groups or materials and polygons of any size are fine.
@@ -101,13 +109,7 @@ then contains a warning.
 Patterns use US crochet terms. They are computed from geometry alone and have not been
 tested by crocheting them, so expect to adjust for yarn stretch and stuffing.
 
----
-
 ## Viewer
-
-```
-[surface with stitches]   [chart of the same stitches]
-```
 
 | Object | Description |
 |---|---|
@@ -127,9 +129,7 @@ any warnings about the pattern.
 | Left-click + drag, or arrow keys | Rotate the camera |
 | Scroll wheel | Zoom |
 
----
-
-## Tests
+## Development
 
 ```bash
 ./gradlew build
@@ -142,7 +142,9 @@ row adds up. They also follow points through the written stitches to check that 
 reproduce the surface. GitHub Actions runs them on Linux, Windows and macOS
 ([ci.yml](.github/workflows/ci.yml)).
 
-## Project structure
+`./gradlew figures` redraws the diagrams in this file from the program's own results.
+
+### Project structure
 
 ```
 src/geostitch/
@@ -155,6 +157,7 @@ src/geostitch/
   viewer/             jMonkeyEngine window
 res/                  bundled sphere (482 vertices, 960 triangles)
 test/geostitch/       tests, in the same packages
+docs/images/          figures for this file
 ```
 
 ## Acknowledgements
