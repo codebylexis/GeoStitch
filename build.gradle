@@ -57,3 +57,11 @@ run {
         jvmArgs '-XstartOnFirstThread'
     }
 }
+
+// The same for the start script made by installDist and distZip, which is shared by macOS and Linux.
+startScripts {
+    doLast {
+        unixScript.text = unixScript.text.replaceFirst(/(?m)^DEFAULT_JVM_OPTS=.*$/,
+                '$0\nif [ "\\$( uname )" = Darwin ]; then DEFAULT_JVM_OPTS=\'"-XstartOnFirstThread"\'; fi')
+    }
+}

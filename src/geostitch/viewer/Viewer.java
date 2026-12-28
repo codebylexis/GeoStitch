@@ -17,12 +17,15 @@ import com.jme3.scene.VertexBuffer;
 import com.jme3.system.AppSettings;
 import com.jme3.util.BufferUtils;
 import geostitch.Parameterization;
+import geostitch.mesh.MeshException;
 import geostitch.mesh.TriangleMesh;
 import geostitch.mesh.Vec3;
+import geostitch.pattern.PatternException;
 import geostitch.pattern.Row;
 
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -38,16 +41,25 @@ public final class Viewer extends SimpleApplication {
 
     private final TriangleMesh mesh;
     private final Callable<Parameterization> computation;
+    private final Function<Parameterization, String> delivery;
     private final double[] center;
     private final double radius;
 
     /** Holds the mesh and everything drawn on it, so that they always move together. */
     private final Node surface = new Node("surface");
     private BitmapText status;
+    private volatile boolean failed;
 
-    public Viewer(TriangleMesh mesh, Callable<Parameterization> computation) {
+    /**
+     * @param mesh        a mesh whose triangles face outward
+     * @param computation runs in the background while the window is open
+     * @param delivery    receives the result; returns null, or a message to show if it could not be saved
+     */
+    public Viewer(TriangleMesh mesh, Callable<Parameterization> computation,
+                  Function<Parameterization, String> delivery) {
         this.mesh = mesh;
         this.computation = computation;
+        this.delivery = delivery;
         double[][] bounds = mesh.bounds();
         center = Vec3.lerp(bounds[0], bounds[1], 0.5);
         radius = Vec3.distance(bounds[0], bounds[1]) / 2;
@@ -64,9 +76,17 @@ public final class Viewer extends SimpleApplication {
         setDisplayFps(false);
     }
 
-    /** Opens the window. The computation runs in the background while it is shown. */
-    public void open() {
-        start();
+    /** Opens the window and waits until it is closed. Returns false if anything failed. */
+    public boolean open() {
+        start(true);
+        return !failed;
+    }
+
+    /** Called by jMonkeyEngine for errors in the window itself, such as missing OpenGL support. */
+    @Override
+    public void handleError(String message, Throwable error) {
+        failed = true;
+        super.handleError(message, error);
     }
 
     @Override
@@ -95,15 +115,24 @@ public final class Viewer extends SimpleApplication {
             Parameterization result = computation.call();
             Mesh overlay = overlay(result);
             Mesh chart = chart(result);
-            enqueue(() -> show(result, overlay, chart));
-        } catch (Exception | OutOfMemoryError e) {
-            LOG.log(Level.SEVERE, "Computation failed", e);
+            String problem = delivery.apply(result);
+            if (problem != null) failed = true;
+            enqueue(() -> show(result, overlay, chart, problem));
+        } catch (Throwable e) {
+            // Nothing else reports errors on this thread, so catch every kind.
+            failed = true;
+            // A stack trace only helps with errors that are not about the model.
+            if (e instanceof PatternException || e instanceof MeshException) {
+                LOG.severe(e.getMessage());
+            } else {
+                LOG.log(Level.SEVERE, "Computation failed", e);
+            }
             String reason = e.getMessage() == null ? e.toString() : e.getMessage();
             enqueue(() -> showStatus("Failed: " + reason, ColorRGBA.Orange));
         }
     }
 
-    private void show(Parameterization result, Mesh overlay, Mesh chartMesh) {
+    private void show(Parameterization result, Mesh overlay, Mesh chartMesh, String problem) {
         addToSurface(markerGeometry("overlay", overlay));
         Geometry chart = markerGeometry("chart", chartMesh);
         rootNode.attachChild(chart);
@@ -117,8 +146,12 @@ public final class Viewer extends SimpleApplication {
         double top = lastRow(result).f();
         chart.setLocalTranslation((float) (width / 2 - chartWidth), (float) (-top / 2), 0);
         frame(width, Math.max(2 * radius, top));
-        showStatus("Done: " + result.pattern().rowCount() + " rows, "
-                + result.pattern().totalStitches() + " stitches", ColorRGBA.Green);
+        StringBuilder text = new StringBuilder("Done: " + result.pattern().rowCount() + " rows, "
+                + result.pattern().totalStitches() + " stitches");
+        if (problem != null) text.append("\n").append(problem);
+        for (String warning : result.pattern().warnings()) text.append("\nWarning: ").append(warning);
+        boolean clean = problem == null && result.pattern().warnings().isEmpty();
+        showStatus(text.toString(), clean ? ColorRGBA.Green : ColorRGBA.Yellow);
     }
 
     /** Rotation about the vertical axis that brings the seam to the front, slightly left of the middle. */
@@ -131,7 +164,7 @@ public final class Viewer extends SimpleApplication {
     /** Stitches in every row, arrows on the middle row, and the seam. */
     private Mesh overlay(Parameterization result) {
         MarkerMesh markers = new MarkerMesh();
-        double size = result.rows().get(0).f();
+        double size = markerSize(result);
         eachStitch(result, (row, point, color) -> markers.addDot(point.position(), 0.22 * size, color));
 
         // Drawing arrows on one row only keeps the surface visible.
@@ -160,7 +193,7 @@ public final class Viewer extends SimpleApplication {
     /** The same stitches laid out flat, with g to the right and f upwards. */
     private Mesh chart(Parameterization result) {
         MarkerMesh markers = new MarkerMesh();
-        double size = result.rows().get(0).f();
+        double size = markerSize(result);
         eachStitch(result, (row, point, color) ->
                 markers.addDot(new double[] {point.g(), row.f(), 0}, 0.2 * size, color));
         return markers.build();
@@ -180,6 +213,12 @@ public final class Viewer extends SimpleApplication {
                 consumer.accept(row, row.at(along * row.length()), Colors.forStitch(along, row.f() / last));
             }
         }
+    }
+
+    /** Markers are scaled to the shorter side of a stitch, so that they do not overlap. */
+    private static double markerSize(Parameterization result) {
+        Row first = result.rows().get(0);
+        return Math.min(first.f(), first.length() / result.pattern().stitches(0));
     }
 
     private static Row lastRow(Parameterization result) {

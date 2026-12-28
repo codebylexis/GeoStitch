@@ -55,7 +55,31 @@ public final class GeodesicDistance {
                 }
             }
         }
-        return distance;
+        return fillDips(mesh, seed, distance);
+    }
+
+    /**
+     * Raises false local minima, so that every vertex has a neighbor closer to the seed.
+     * They occur where unfolding gives a vertex a smaller distance than all its neighbors.
+     */
+    private static double[] fillDips(TriangleMesh mesh, int seed, double[] f) {
+        double[] filled = new double[f.length];
+        boolean[] seen = new boolean[f.length];
+        PriorityQueue<Entry> queue = new PriorityQueue<>((p, q) -> Double.compare(p.distance, q.distance));
+        seen[seed] = true;
+        queue.add(new Entry(seed, 0));
+        while (!queue.isEmpty()) {
+            int v = queue.poll().vertex;
+            for (int t : mesh.trianglesAt(v)) {
+                for (int w : mesh.triangle(t)) {
+                    if (seen[w]) continue;
+                    seen[w] = true;
+                    filled[w] = Math.max(f[w], filled[v] + 1e-6 * mesh.edgeLength(v, w));
+                    queue.add(new Entry(w, filled[w]));
+                }
+            }
+        }
+        return filled;
     }
 
     /** Distance at the target along a straight ray crossing edge ab, or infinity if no ray does. */

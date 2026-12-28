@@ -39,4 +39,23 @@ public record Row(double f, List<Point> points) {
         }
         return points.get(points.size() - 1);
     }
+
+    /** Stitch coordinate, counted from the start of the row, of the point closest to the given position. */
+    public double closest(double[] position) {
+        double best = Double.MAX_VALUE;
+        double g = 0;
+        for (int i = 1; i < points.size(); i++) {
+            double[] a = points.get(i - 1).position;
+            double[] edge = Vec3.sub(points.get(i).position, a);
+            double lengthSquared = Vec3.dot(edge, edge);
+            double t = lengthSquared > 0 ? Vec3.dot(Vec3.sub(position, a), edge) / lengthSquared : 0;
+            t = Math.max(0, Math.min(1, t));
+            double distance = Vec3.distance(position, Vec3.addScaled(a, edge, t));
+            if (distance < best) {
+                best = distance;
+                g = points.get(i - 1).g + t * (points.get(i).g - points.get(i - 1).g);
+            }
+        }
+        return g - points.get(0).g;
+    }
 }

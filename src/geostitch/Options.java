@@ -4,21 +4,24 @@ import geostitch.solver.BfgsSolver;
 import geostitch.solver.ConjugateGradientSolver;
 import geostitch.solver.Solver;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 
 /** Command-line options. Null fields were not given. */
 public record Options(Path mesh, Double stitchWidth, Double stitchHeight, double[] seed,
-                      Solver solver, Path export, boolean view, boolean help) {
+                      Solver solver, Path export, boolean force, boolean view, boolean help) {
 
     public static final String USAGE = """
             Usage: geostitch [mesh.obj] [options]
 
               --stitch-width W    stitch width in model units (default: same as the height)
               --stitch-height H   stitch height in model units (default: about 20 rows)
-              --seed X,Y,Z        start at the vertex closest to this point (default: lowest vertex)
+              --seed X,Y,Z        start at the vertex closest to this point (default: chosen automatically)
               --solver cg|bfgs    solver for the stitch coordinate (default: cg)
               --export FILE       write the pattern to a text file
+              --force             let --export replace an existing file
               --no-view           do not open the 3D window
               --help              show this text
 
@@ -32,6 +35,7 @@ public record Options(Path mesh, Double stitchWidth, Double stitchHeight, double
         double[] seed = null;
         Solver solver = new ConjugateGradientSolver();
         Path export = null;
+        boolean force = false;
         boolean view = true;
         boolean help = false;
         for (int i = 0; i < args.length; i++) {
@@ -42,6 +46,7 @@ public record Options(Path mesh, Double stitchWidth, Double stitchHeight, double
                 case "--seed" -> seed = point(value(args, ++i));
                 case "--solver" -> solver = solver(value(args, ++i));
                 case "--export" -> export = path(value(args, ++i));
+                case "--force" -> force = true;
                 case "--no-view" -> view = false;
                 case "--help" -> help = true;
                 default -> {
@@ -51,11 +56,31 @@ public record Options(Path mesh, Double stitchWidth, Double stitchHeight, double
                 }
             }
         }
-        return new Options(mesh, width, height, seed, solver, export, view, help);
+        if (export != null) checkExport(export, mesh, force);
+        return new Options(mesh, width, height, seed, solver, export, force, view, help);
+    }
+
+    private static void checkExport(Path export, Path mesh, boolean force) {
+        if (mesh != null && sameFile(export, mesh)) {
+            throw new IllegalArgumentException("--export would overwrite the mesh " + mesh);
+        }
+        if (Files.isDirectory(export)) throw new IllegalArgumentException(export + " is a folder, not a file");
+        if (Files.exists(export) && !force) {
+            throw new IllegalArgumentException(export + " already exists. Add --force to replace it");
+        }
+    }
+
+    private static boolean sameFile(Path a, Path b) {
+        try {
+            // Also recognizes links and different spellings of the same path.
+            return Files.isSameFile(a, b);
+        } catch (IOException e) {
+            return a.toAbsolutePath().normalize().equals(b.toAbsolutePath().normalize());
+        }
     }
 
     private static String value(String[] args, int i) {
-        if (i >= args.length) throw new IllegalArgumentException(args[i - 1] + " needs a value");
+        if (i >= args.length || args[i].startsWith("--")) throw new IllegalArgumentException(args[i - 1] + " needs a value");
         return args[i];
     }
 

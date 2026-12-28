@@ -1,20 +1,26 @@
 package geostitch;
 
 import geostitch.geodesic.SeedSelector;
+import geostitch.mesh.MeshValidator;
 import geostitch.mesh.ObjReader;
 import geostitch.mesh.TriangleMesh;
 import geostitch.mesh.Vec3;
+import geostitch.pattern.FabricDrift;
 import geostitch.pattern.PatternException;
 import geostitch.pattern.Row;
 import geostitch.solver.ConjugateGradientSolver;
 import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.io.StringReader;
+import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class ParameterizationTest {
 
     private static Parameterization compute(TriangleMesh mesh, double[] seed, Double height) {
-        return Parameterization.compute(mesh, seed, null, height, new ConjugateGradientSolver());
+        return Parameterization.compute(MeshValidator.validate(mesh), seed, null, height, new ConjugateGradientSolver());
     }
 
     private static void assertSameRows(Parameterization expected, Parameterization actual) {
@@ -86,5 +92,91 @@ class ParameterizationTest {
     void stitchHeightHasToFitTheSurface() {
         assertThrows(PatternException.class, () -> compute(TestMeshes.icosphere(2), null, 50.0));
         assertThrows(PatternException.class, () -> compute(TestMeshes.icosphere(2), null, 1e-6));
+    }
+
+    @Test
+    void stretchedSphereNeedsAStartAtItsEnd() {
+        TriangleMesh mesh = TestMeshes.ellipsoid(4, 1, 1);
+        String message = assertThrows(PatternException.class,
+                () -> compute(mesh, new double[] {0, -1, 0}, null)).getMessage();
+        assertTrue(message.contains("splits into separate loops"), message);
+
+        double[] start = compute(mesh, null, null).start();
+        assertEquals(4, Math.abs(start[0]), 0.1);
+
+        // The coordinates suggested by the message have to work.
+        String suggested = message.replaceFirst("(?s).*--seed (\\S+), or.*", "$1");
+        compute(mesh, Options.parse("--seed", suggested).seed(), null);
+    }
+
+    @Test
+    void randomEllipsoidsAllWork() {
+        Random random = new Random(1);
+        for (int i = 0; i < 40; i++) {
+            double[] s = random.doubles(3, -0.8, 0.8).map(Math::exp).toArray();
+            Parameterization result = compute(TestMeshes.ellipsoid(s[0], s[1], s[2]), null, null);
+            assertTrue(Parameterization.rowLengthError(result.rows()) < 0.05);
+        }
+    }
+
+    @Test
+    void lowPolyShapesAreRefinedUntilTheyAreAccurate() throws IOException {
+        for (String obj : new String[] {TestMeshes.cylinderObj(), TestMeshes.cubeObj(false)}) {
+            Parameterization result = compute(ObjReader.read(new StringReader(obj), "test"), null, null);
+            assertTrue(result.solution().rmsError() < 0.1);
+            assertTrue(Parameterization.rowLengthError(result.rows()) < 0.05);
+        }
+    }
+
+    @Test
+    void cylinderStartsInTheMiddleOfItsBaseAndHasStraightSides() throws IOException {
+        Parameterization result = compute(
+                ObjReader.read(new StringReader(TestMeshes.cylinderObj()), "test"), null, 0.25);
+        assertArrayEquals(new double[] {0, 0, 0}, result.start(), 0.15);
+        // The base takes 4 rows; from row 6 to row 15 every row is on the side.
+        double perimeter = 32 * Math.sin(Math.PI / 16);
+        for (int i = 5; i < 15; i++) assertEquals(perimeter, result.rows().get(i).length(), 0.03 * perimeter);
+    }
+
+    @Test
+    void shapingFollowsSurfacesThatAreNotRound() {
+        double[] bottom = {0, -1, 0};
+        for (Parameterization result : new Parameterization[] {
+            compute(TestMeshes.bulged(), bottom, 0.08), compute(TestMeshes.blob(), null, 0.08)}) {
+            double drift = FabricDrift.ofPattern(result);
+            assertTrue(drift < 2, "drift " + drift);
+            assertTrue(drift < 0.6 * FabricDrift.ofEvenShaping(result), "drift " + drift);
+        }
+    }
+
+    @Test
+    void theBulgingSideGetsMoreStitches() {
+        Parameterization result = compute(TestMeshes.bulged(), new double[] {0, -1, 0}, 0.155);
+        int[] growth = new int[2];
+        for (int r = 1; r < 12; r++) {
+            Row row = result.rows().get(r);
+            int stitch = 0;
+            for (int step : result.pattern().steps(r)) {
+                int children = Math.max(step, 1);
+                double g = (stitch + children / 2.0) / result.pattern().stitches(r) * row.length();
+                growth[row.at(g).position()[0] > 0 ? 1 : 0] += step > 0 ? step - 1 : step + 1;
+                stitch += children;
+            }
+        }
+        assertTrue(growth[1] >= growth[0] + 3, growth[1] + " on the bulge, " + growth[0] + " opposite");
+    }
+
+    @Test
+    void roundShapesNeverMixIncreasesAndDecreasesInARow() {
+        for (TriangleMesh mesh : new TriangleMesh[] {ObjReader.readResource("sphere.obj"),
+            TestMeshes.icosphere(4), TestMeshes.ellipsoid(1, 2, 1), TestMeshes.ellipsoid(4, 1, 1)}) {
+            for (Double size : new Double[] {null, 0.08, 0.03}) {
+                Parameterization result = compute(mesh, null, size);
+                for (int r = 1; r < result.pattern().rowCount(); r++) {
+                    boolean growing = result.pattern().stitches(r) >= result.pattern().stitches(r - 1);
+                    for (int step : result.pattern().steps(r)) assertTrue(growing ? step >= 1 : step <= 1);
+                }
+            }
+        }
     }
 }

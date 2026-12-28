@@ -26,6 +26,19 @@ a hash grid, in expected linear time.
 
 It then orients all triangles so that their normals point outward.
 
+### Refinement
+
+Large triangles make every later step inaccurate, and with very few triangles the solver
+can fit almost anything. `MeshRefiner` therefore splits edges until none is longer than
+two stitches. It always splits the longest edge of the mesh at its midpoint, together
+with its two triangles. This does not change the surface, and it keeps the triangles from
+becoming thin (Rivara, 1984).
+
+The result is accepted if both of these errors are at most 15 %: the RMS of
+`τ · ∇g − 1` (Section 4), and the difference between the solved and the measured row
+lengths. Otherwise the limit is reduced to one stitch and then to half a stitch, and if
+that does not help, GeoStitch stops with an error.
+
 ### Gradients
 
 A function given at the vertices is extended linearly over each triangle, so its
@@ -73,7 +86,12 @@ Largest relative error on a unit sphere, compared with exact great-circle distan
 old entry is skipped later. Removing it from Java's `PriorityQueue` would take
 `O(n)` each time.
 
-**Seed:** the lowest vertex by default, or the middle of a flat base.
+Unfolding can give a vertex a slightly smaller distance than all of its neighbors. Such
+false minima are raised afterwards, so that a path down to the seed exists from everywhere.
+
+**Seed:** the lowest vertex, or the middle of a flat base. If the rows split from there
+(Section 6), the two ends of the shape are tried: the vertex farthest from the center,
+and the vertex farthest from that one. A long shape is then worked lengthwise.
 
 ---
 
@@ -139,8 +157,9 @@ products of `H` with a vector, which are computed triangle by triangle, so memor
 ### BFGS
 
 `BfgsSolver` builds an approximation `B` of the inverse Hessian from the steps taken.
-It finds the same minimum, but `B` is a dense `n × n` matrix, about 800 MB at 10,000
-vertices. Each iteration does the following:
+It finds the same minimum, but `B` is a dense `n × n` matrix. A run takes 15 to 20 seconds
+at 2,500 vertices, compared to well under a second for conjugate gradients, so it is limited to
+3,000 vertices. Each iteration does the following:
 
 1. **Direction:** `p = −B ∇F`. If `∇F · p ≥ 0`, reset `B` to the identity and use `p = −∇F`.
 2. **Line search:** starting at `α = 1`, halve `α` until the Armijo condition holds:
@@ -184,7 +203,9 @@ end side. Rows do not have to pass through vertices, so the number of rows depen
 on the stitch height and not on the mesh.
 
 If a slice contains another loop at least one stitch long, the surface branches and
-the mesh is rejected. Shorter loops are treated as surface noise.
+another starting point is needed. Shorter loops are treated as surface noise. A split
+within the last two rows is accepted if few stitches are left there, because the opening
+is closed anyway.
 
 ---
 
@@ -193,14 +214,41 @@ the mesh is rejected. Shorter loops are treated as surface noise.
 The stitch count of a row is `round(row length / stitch width)`, where the length is
 the jump of `g` across the seam.
 
+### Even shaping
+
 To go from `m` to `n` stitches, let `k = min(m, n)`, `q = ⌊max(m, n) / k⌋` and
 `r = max(m, n) mod k`. Then `r` of the `k` groups join `q + 1` stitches and the
 others `q`. With `q = 1` these are increases (or decreases) and plain stitches. Each
 increase follows a run of plain stitches, and the lengths of the runs differ by at
-most one, which spreads the shaping evenly.
+most one.
 
-Rows at the far end with fewer than three stitches are left out, and the opening is
-gathered instead.
+### Shaping that follows the surface
+
+Even shaping makes a round shape. If the surface bulges on one side, the increases have
+to be there. `StitchMatcher` uses the positions of the stitches on the surface for this,
+like AmiGo:
+
+1. Each stitch is projected onto the next row. The difference from a uniform stretch,
+   without its mean, is how far even shaping would misplace it. The mean only turns the
+   whole row, which does not change the shape.
+2. These differences are carried from row to row and added up. A slight bulge is
+   invisible between two rows, but not in the sum. If the sum stays below two stitches or
+   6 % of the row, the shape is round and all shaping is even.
+3. Otherwise the drift of every stitch is tracked, including rounding. Rows in which even
+   shaping would leave a stitch more than one stitch (or 2 % of the row) from its place
+   are aligned by **dynamic time warping**: among all sequences of plain stitches,
+   increases and decreases that use up both rows, it finds the one with the smallest sum of
+   squared distances to the target places, plus a fixed cost for each increase or decrease.
+
+The tests follow points through the written stitches and along the surface. On an
+irregular shape 96 stitches around, they end up 1.3 stitches apart (RMS, worst row),
+compared to 5.7 with even shaping.
+
+### The end
+
+Rows at the far end with fewer than three stitches are left out, and so are last rows that
+would have to join three or more stitches when the row before has at most 14. The opening
+is gathered instead.
 
 ---
 
@@ -210,5 +258,7 @@ gathered instead.
   Design of Amigurumi Crochet Patterns.* [arXiv:2211.01178](https://arxiv.org/abs/2211.01178).
 - Kimmel, R. & Sethian, J. A. (1998). *Computing geodesic paths on manifolds.*
   Proceedings of the National Academy of Sciences, 95(15), 8431–8435.
+- Rivara, M.-C. (1984). *Algorithms for refining triangular grids suitable for adaptive
+  and multigrid techniques.* International Journal for Numerical Methods in Engineering, 20.
 - Nocedal, J. & Wright, S. J. (2006). *Numerical Optimization* (2nd ed.). Springer.
   Chapter 3 (line search), Chapter 5 (conjugate gradients), Chapter 6 (quasi-Newton).

@@ -102,4 +102,25 @@ class GeodesicTest {
         int[][] triangles = {{1, 2, 4}, {2, 3, 4}, {3, 1, 4}, {0, 2, 1}, {0, 3, 2}, {0, 1, 3}};
         assertEquals(4, SeedSelector.lowest(new TriangleMesh(positions, triangles)));
     }
+
+    @Test
+    void onlyTheSeedIsALocalMinimumOnAStretchedSphere() {
+        TriangleMesh mesh = TestMeshes.ellipsoid(4, 1, 1);
+        int seed = SeedSelector.lowest(mesh);
+        double[] f = GeodesicDistance.compute(mesh, seed);
+        for (int v = 0; v < f.length; v++) {
+            double lowest = Double.MAX_VALUE;
+            for (int t : mesh.trianglesAt(v)) for (int w : mesh.triangle(t)) if (w != v) lowest = Math.min(lowest, f[w]);
+            assertEquals(v != seed, lowest < f[v], "vertex " + v);
+        }
+        assertEquals(0, Seam.trace(mesh, f)[0] - seed);
+    }
+
+    @Test
+    void candidatesIncludeBothEndsOfALongShape() {
+        TriangleMesh mesh = TestMeshes.ellipsoid(1, 1, 4);
+        double[] ends = SeedSelector.candidates(mesh).stream().skip(1)
+                .mapToDouble(v -> mesh.position(v)[2]).sorted().toArray();
+        assertArrayEquals(new double[] {-4, 4}, ends, 0.1);
+    }
 }

@@ -66,6 +66,56 @@ public final class TestMeshes {
             p[2] * (1 + 0.2 * p[1]) + 0.02 * random.nextGaussian()});
     }
 
+    /** A sphere stretched along the three axes. */
+    public static TriangleMesh ellipsoid(double x, double y, double z) {
+        return map(icosphere(3), p -> new double[] {x * p[0], y * p[1], z * p[2]});
+    }
+
+    /** A sphere with a wide bulge on the side of positive x. */
+    public static TriangleMesh bulged() {
+        return map(icosphere(4), p -> {
+            double d = Vec3.distance(p, new double[] {1, 0, 0});
+            return Vec3.scale(p, 1 + 0.4 * Math.exp(-d * d / 0.4));
+        });
+    }
+
+    /** OBJ text of a cylinder of radius 1 and height 3 whose ends are single polygons. */
+    public static String cylinderObj() {
+        int n = 16;
+        StringBuilder text = new StringBuilder();
+        for (int y = 0; y <= 3; y += 3) {
+            for (int i = 0; i < n; i++) {
+                double a = 2 * Math.PI * i / n;
+                text.append("v ").append(Math.cos(a)).append(' ').append(y).append(' ').append(Math.sin(a)).append('\n');
+            }
+        }
+        StringBuilder bottom = new StringBuilder("f");
+        StringBuilder top = new StringBuilder("f");
+        for (int i = 1; i <= n; i++) {
+            bottom.append(' ').append(i);
+            top.append(' ').append(2 * n + 1 - i);
+            int next = i % n + 1;
+            text.append("f ").append(i).append(' ').append(n + i).append(' ').append(n + next)
+                    .append(' ').append(next).append('\n');
+        }
+        return text.append(bottom).append('\n').append(top).append('\n').toString();
+    }
+
+    /** OBJ text of a unit cube, optionally with every face turned inside out. */
+    public static String cubeObj(boolean insideOut) {
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < 8; i++) {
+            text.append("v ").append(i >> 2).append(' ').append(i >> 1 & 1).append(' ').append(i & 1).append('\n');
+        }
+        int[][] faces = {{1, 2, 4, 3}, {5, 7, 8, 6}, {1, 5, 6, 2}, {3, 4, 8, 7}, {1, 3, 7, 5}, {2, 6, 8, 4}};
+        for (int[] face : faces) {
+            text.append('f');
+            for (int k = 0; k < 4; k++) text.append(' ').append(face[insideOut ? 3 - k : k]);
+            text.append('\n');
+        }
+        return text.toString();
+    }
+
     /** A sphere with two horns pointing up and to the sides. */
     public static TriangleMesh horned() {
         double[] left = {-Math.sqrt(0.5), Math.sqrt(0.5), 0};

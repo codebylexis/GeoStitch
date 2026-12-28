@@ -14,6 +14,12 @@ import java.util.Set;
 public final class RowSlicer {
     private static final int MAX_ROWS = 10_000;
 
+    /**
+     * A flat end can split into two tips just before the surface closes. The opening is
+     * closed there if at most this many stitches are left per remaining row.
+     */
+    private static final int CLOSING_STITCHES = 24;
+
     private final CutMesh cut;
     private final TriangleMesh mesh;
     private final double[] f;
@@ -46,19 +52,33 @@ public final class RowSlicer {
         }
         RowSlicer slicer = new RowSlicer(cut, g);
         List<Row> rows = new ArrayList<>();
-        for (int k = 1; k <= count; k++) rows.add(slicer.sliceAt(k, k * stitchHeight, stitchWidth));
+        for (int k = 1; k <= count; k++) {
+            double level = k * stitchHeight;
+            Set<Integer> visited = new HashSet<>();
+            Row row = slicer.mainLoop(level, visited);
+            if (slicer.hasOtherLoop(level, stitchWidth, visited)) {
+                // One remaining row allows 24 stitches, two allow 12; more is not closed over.
+                double rowsLeft = Math.max(1, (total - level) / stitchHeight);
+                boolean closing = k > 1 && rowsLeft <= 2
+                        && rows.get(k - 2).measuredLength() * rowsLeft <= CLOSING_STITCHES * stitchWidth;
+                if (closing) break;
+                throw new UnsuitableStartException("Row " + k + " splits into separate loops, "
+                        + "so from this starting point the shape branches (for example into arms or ears).");
+            }
+            rows.add(row);
+        }
         return rows;
     }
 
-    private Row sliceAt(int number, double level, double stitchWidth) {
+    private Row mainLoop(double level, Set<Integer> visited) {
         int[] seam = cut.startSide();
         int i = 0;
         while (f[seam[i + 1]] < level) i++;
-
-        Set<Integer> visited = new HashSet<>();
         int first = mesh.trianglesOnEdge(seam[i], seam[i + 1])[0];
-        Row row = follow(level, seam[i], seam[i + 1], first, visited);
+        return follow(level, seam[i], seam[i + 1], first, visited);
+    }
 
+    private boolean hasOtherLoop(double level, double stitchWidth, Set<Integer> visited) {
         for (int t = 0; t < mesh.triangleCount(); t++) {
             if (visited.contains(t)) continue;
             int[] tri = mesh.triangle(t);
@@ -66,17 +86,11 @@ public final class RowSlicer {
                 int a = tri[k];
                 int b = tri[(k + 1) % 3];
                 if (above(a, level) == above(b, level)) continue;
-                double length = follow(level, a, b, t, visited).measuredLength();
-                if (length >= stitchWidth) {
-                    throw new PatternException(String.format(Locale.ROOT,
-                            "Row %d splits into separate loops, so the shape branches (for example arms or ears). "
-                                    + "Only shapes without branches are supported: split the model into parts, "
-                                    + "or choose another seed point.", number));
-                }
+                if (follow(level, a, b, t, visited).measuredLength() >= stitchWidth) return true;
                 break;
             }
         }
-        return row;
+        return false;
     }
 
     private boolean above(int vertex, double level) {

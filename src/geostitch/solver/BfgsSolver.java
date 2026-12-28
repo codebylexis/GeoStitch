@@ -8,7 +8,7 @@ import java.util.logging.Logger;
 /**
  * Full-memory BFGS with an Armijo line search. It reaches the same minimum as
  * {@link ConjugateGradientSolver}, which is the default because BFGS stores a
- * dense n x n matrix (about 800 MB at 10,000 vertices).
+ * dense n x n matrix and takes far longer (15 to 20 seconds at 2,500 vertices).
  */
 public final class BfgsSolver implements Solver {
     private static final Logger LOG = Logger.getLogger(BfgsSolver.class.getName());
@@ -18,7 +18,7 @@ public final class BfgsSolver implements Solver {
     static final int MAX_BACKTRACKS = 60;
     /** The update is skipped unless y.s exceeds this fraction of |y||s|. */
     private static final double MIN_CURVATURE = 1e-10;
-    private static final int MAX_VERTICES = 10_000;
+    private static final int MAX_VERTICES = 3_000;
 
     private final DoubleConsumer energyListener;
 
