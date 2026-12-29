@@ -6,6 +6,7 @@ import geostitch.geodesic.Seam;
 import geostitch.geodesic.SeedSelector;
 import geostitch.mesh.TriangleMesh;
 import geostitch.mesh.Vec3;
+import geostitch.pattern.CrochetPattern;
 import geostitch.pattern.PatternException;
 import geostitch.pattern.Row;
 import geostitch.pattern.UnsuitableStartException;
@@ -14,8 +15,11 @@ import geostitch.solver.Solver;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.TreeSet;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * The complete result for a model: one piece, or a body and limbs that are sewn together.
@@ -24,17 +28,32 @@ import java.util.logging.Logger;
 public record Assembly(List<Part> parts) {
     private static final Logger LOG = Logger.getLogger(Assembly.class.getName());
     private static final int MAX_LIMBS = 16;
+    private static final String CHECK = " Check the numbered parts in the viewer before you start.";
+    /** Limbs with fewer stitches than this fraction of the body usually come in pairs. */
+    private static final double HEAD_FRACTION = 0.3;
+    /** Distance from the middle at which a limb counts as left or right, as a fraction of half the width. */
+    private static final double SIDE = 0.2;
+    /** The same for upper, lower, front and back. */
+    private static final double MIDDLE = 0.4;
     /** Rows of the whole model when no stitch height is given and it has several parts. */
     private static final int DEFAULT_ROWS = 30;
 
-    /** How clearly a joint has to stand out. If a split does not work, the next value is tried. */
-    private static final double[] JOINT_GROWTH = {1.1, 1.2};
+    /**
+     * How to look for joints: how clearly they have to stand out, and the size of the steps relative
+     * to the usual one. If a split does not work, the next way is tried.
+     */
+    private record Search(double growth, double step) {}
+
+    private static final List<Search> SEARCHES =
+            List.of(new Search(1.1, 1), new Search(1.2, 1), new Search(1.3, 1), new Search(1.1, 1.4));
 
     /**
      * @param result the piece, in the coordinates of the model
      * @param seam   where the piece is sewn on; null for the body
+     * @param place  where it is on the model, such as "lower left", as seen in the viewer
+     * @param first  number of the first part with the same instructions, which can be this one
      */
-    public record Part(Parameterization result, Joint seam) {
+    public record Part(Parameterization result, Joint seam, String place, int first) {
         public boolean open() {
             return seam != null;
         }
@@ -57,7 +76,8 @@ public record Assembly(List<Part> parts) {
                                    Double stitchWidth, Double stitchHeight, Solver solver) {
         try {
             return new Assembly(List.of(new Part(
-                    Parameterization.compute(mesh, seedPoint, stitchWidth, stitchHeight, solver), null)));
+                    Parameterization.compute(mesh, seedPoint, stitchWidth, stitchHeight, solver),
+                    null, "body", 1)));
         } catch (UnsuitableStartException e) {
             return split(mesh, seedPoint != null, stitchWidth, stitchHeight, solver, e);
         }
@@ -68,9 +88,9 @@ public record Assembly(List<Part> parts) {
         double height = stitchHeight != null ? stitchHeight : defaultHeight(mesh);
         double width = stitchWidth != null ? stitchWidth : height;
         PatternException problem = reason;
-        for (double growth : JOINT_GROWTH) {
+        for (Search search : SEARCHES) {
             try {
-                Assembly result = split(mesh, width, height, growth, solver);
+                Assembly result = split(mesh, width, height, search, solver);
                 if (result == null) continue;
                 if (seedGiven) LOG.warning("--seed was ignored, because the model was split into parts.");
                 LOG.info("The shape branches and was split into " + result.parts.size() + " parts.");
@@ -84,39 +104,88 @@ public record Assembly(List<Part> parts) {
     }
 
     /** Returns null if there are no limbs. */
-    private static Assembly split(TriangleMesh mesh, double width, double height, double growth, Solver solver) {
+    private static Assembly split(TriangleMesh mesh, double width, double height, Search search, Solver solver) {
         // Cut off every limb, even if the body would work sooner: then arms and ears come in equal pairs.
         List<LimbFinder.Limb> limbs = new ArrayList<>();
-        TriangleMesh body = cutLimbs(mesh, height, limbs, growth, false);
+        double detail = search.step * Math.max(height, defaultHeight(mesh));
+        TriangleMesh body = cutLimbs(mesh, height, detail, limbs, search.growth, false);
         if (limbs.isEmpty()) return null;
         Parameterization main;
         try {
             main = computeBody(body, width, height, solver);
         } catch (UnsuitableStartException e) {
             // What is left at the joints can be in the way.
-            body = cutLimbs(body, height, limbs, growth, true);
+            body = cutLimbs(body, height, detail, limbs, search.growth, true);
             main = computeBody(body, width, height, solver);
         }
         // Largest first, which also puts the two of a pair next to each other.
         limbs.sort(Comparator.comparingDouble(LimbFinder.Limb::area).reversed());
 
-        List<Parameterization> results = new ArrayList<>(List.of(main));
+        List<Parameterization> pieces = new ArrayList<>();
         for (LimbFinder.Limb limb : limbs) {
-            results.add(Parameterization.computeOpen(limb.mesh(), limb.tip(), limb.length(), width, height, solver));
+            pieces.add(Parameterization.computeOpen(limb.mesh(), limb.tip(), limb.length(), width, height, solver));
         }
-        List<Part> parts = new ArrayList<>(List.of(new Part(main, null)));
-        for (int i = 0; i < limbs.size(); i++) {
-            parts.add(new Part(results.get(i + 1), joint(results, i + 1, limbs.get(i))));
+
+        List<Parameterization> results = new ArrayList<>(List.of(main));
+        List<LimbFinder.Limb> ordered = new ArrayList<>();
+        List<Integer> firsts = new ArrayList<>();
+        for (List<Integer> group : alike(pieces)) {
+            // All of them use the instructions with the least shaping.
+            CrochetPattern pattern = group.stream().map(i -> pieces.get(i).pattern())
+                    .min(Comparator.comparingInt(CrochetPattern::shaping)).orElseThrow();
+            int first = results.size() + 1;
+            group.sort(Comparator.comparingDouble(i -> limbs.get(i).tip()[0]));
+            for (int i : group) {
+                results.add(pieces.get(i).withPattern(pattern));
+                ordered.add(limbs.get(i));
+                firsts.add(first);
+            }
+        }
+        List<Part> parts = new ArrayList<>(List.of(new Part(main, null, "body", 1)));
+        for (int i = 0; i < ordered.size(); i++) {
+            parts.add(new Part(results.get(i + 1), joint(results, i + 1, ordered.get(i)),
+                    place(mesh, ordered.get(i).tip()), firsts.get(i)));
         }
         return new Assembly(List.copyOf(parts));
     }
 
+    /** Indices of the pieces, with similar ones such as two arms in the same group. */
+    private static List<List<Integer>> alike(List<Parameterization> pieces) {
+        List<List<Integer>> groups = new ArrayList<>();
+        for (int i = 0; i < pieces.size(); i++) {
+            CrochetPattern pattern = pieces.get(i).pattern();
+            List<Integer> group = groups.stream()
+                    .filter(g -> g.stream().anyMatch(k -> pieces.get(k).pattern().isLike(pattern)))
+                    .findFirst().orElse(null);
+            if (group == null) {
+                group = new ArrayList<>();
+                groups.add(group);
+            }
+            group.add(i);
+        }
+        return groups;
+    }
+
+    /** Describes where a point is on the model, as seen in the viewer: x to the right, y up, z to the front. */
+    static String place(TriangleMesh mesh, double[] point) {
+        double[][] bounds = mesh.bounds();
+        String[][] names = {{"left", "right"}, {"lower", "upper"}, {"back", "front"}};
+        String[] found = new String[3];
+        for (int k = 0; k < 3; k++) {
+            double position = 2 * (point[k] - bounds[0][k]) / (bounds[1][k] - bounds[0][k]) - 1;
+            found[k] = Math.abs(position) < (k == 0 ? SIDE : MIDDLE) ? null : names[k][position < 0 ? 0 : 1];
+        }
+        if (found[0] == null && found[2] == null && found[1] != null) return found[1].equals("upper") ? "top" : "bottom";
+        String text = Stream.of(found[1], found[2], found[0]).filter(Objects::nonNull).collect(Collectors.joining(" "));
+        return text.isEmpty() ? "middle" : text;
+    }
+
     /** Adds the limbs of a mesh to the list and returns the rest of it. */
-    private static TriangleMesh cutLimbs(TriangleMesh mesh, double rowHeight, List<LimbFinder.Limb> limbs,
+    private static TriangleMesh cutLimbs(TriangleMesh mesh, double rowHeight, double detail, List<LimbFinder.Limb> limbs,
                                          double growth, boolean stubs) {
         TriangleMesh rest = mesh;
         while (limbs.size() < MAX_LIMBS) {
-            LimbFinder.Limb limb = LimbFinder.find(rest, rowHeight, limbs, growth, stubs);
+            LimbFinder.Limb limb = LimbFinder.find(rest, rowHeight, detail, limbs, growth, stubs);
             if (limb == null) break;
             limbs.add(limb);
             rest = limb.body();
@@ -210,6 +279,22 @@ public record Assembly(List<Part> parts) {
         for (int i = 0; i < parts.size(); i++) {
             String prefix = parts.size() == 1 ? "" : "Part " + (i + 1) + ": ";
             for (String warning : parts.get(i).result.pattern().warnings()) warnings.add(prefix + warning);
+        }
+        if (parts.size() == 1) return warnings;
+        for (int i = 0; i < parts.size(); i++) {
+            Part part = parts.get(i);
+            int row = part.result.pattern().narrowRow();
+            if (row > 0) {
+                warnings.add("Part " + (i + 1) + " gets narrow at row " + row + " and then wide again, so it may "
+                        + "contain two parts, such as a body and a head." + CHECK);
+            }
+            // A head can be on one side of a tilted model, but it is much larger than an arm.
+            boolean sideways = part.place.endsWith("left") || part.place.endsWith("right");
+            boolean small = part.result.pattern().totalStitches()
+                    < HEAD_FRACTION * parts.get(0).result.pattern().totalStitches();
+            if (sideways && small && parts.stream().filter(p -> p.first == part.first).count() == 1) {
+                warnings.add("Part " + (i + 1) + " (" + part.place + ") has no equal on the other side, so one may have been missed." + CHECK);
+            }
         }
         return warnings;
     }

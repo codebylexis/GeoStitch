@@ -246,7 +246,8 @@ like AmiGo:
    whole row, which does not change the shape.
 2. These differences are carried from row to row and added up. A slight bulge is
    invisible between two rows, but not in the sum. If the sum stays below two stitches or
-   6 % of the row, the shape is round and all shaping is even.
+   6 % of the row, the shape is round and all shaping is even. On pieces at most 30 stitches
+   around, such as arms, 20 % is accepted, because plain rows matter more there.
 3. Otherwise the drift of every stitch is tracked, including rounding. Rows in which even
    shaping would leave a stitch more than one stitch (or 2 % of the row) from its place
    are aligned by **dynamic time warping**: among all sequences of plain stitches,
@@ -276,7 +277,8 @@ inside it. On a ball, `L² / A` falls steadily from `4π` at the tip to `2π` at
 Along a limb it falls further, because `A` grows while `L` stays about the same, and it
 rises again once the curve has passed the joint and spreads over the body. The joint is the
 first minimum that is at most 7.5 and followed by a rise of at least 10 %. If
-the parts do not all work, the split is repeated with a rise of 20 %.
+the parts do not all work, the split is repeated with a rise of 20 % and
+then 30 %, and finally with larger steps.
 
 The limb with the smallest area is cut off first, so ears are removed before the head they
 sit on. Before cutting,
@@ -286,11 +288,20 @@ sit on. Before cutting,
 - the length is rounded to whole rows;
 - a limb similar to an earlier one gets the same length, so that pairs come out equal.
 
+The curves are examined at steps of 1/30 of the size of the model, or of one row if that is
+more, and lower bumps are ignored. The same model is therefore split in the same way with
+small and with large stitches.
+
 `MeshCutter` splits the triangles along the curve and closes both sides with a flat cap.
 This is repeated until no limb is left. What remains of a limb at its joint stays on the
 body, unless the body cannot be worked with it. The limbs are worked from the tip to the joint and stay
 open there. The body is worked closed, and limbs are sewn onto it. The rows and the stitch given
 for a joint are the ones closest to the curve of the cut.
+
+Limbs with equally many rows, in which no row differs by more than two stitches or 15 %, are
+worked from the same instructions: those with the least shaping. The pattern contains a warning
+if a small limb on the left or right has no such partner, or if a part has a row with less than
+90 % of the stitches of wider rows before and after it, as at a neck.
 
 ---
 

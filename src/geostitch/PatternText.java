@@ -6,6 +6,7 @@ import geostitch.pattern.Gauge;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.IntStream;
 
 /** Writes the complete pattern: sizes, abbreviations, all parts and how to join them. */
 final class PatternText {
@@ -43,20 +44,24 @@ final class PatternText {
             text.append(String.format(Locale.ROOT, "Yarn: roughly %.0f m (%.0f yd), plus about 20 %% to be safe\n",
                     Math.ceil(meters), Math.ceil(meters / METERS_PER_YARD)));
         }
-        if (parts.size() > 1) text.append("Parts: ").append(parts.size()).append('\n');
+        if (parts.size() > 1) text.append("Parts: ").append(parts.size())
+                .append(" (left and right as in the viewer)\n");
         text.append("Total: ").append(assembly.totalRows()).append(" rows, ")
                 .append(assembly.totalStitches()).append(" stitches\n\n");
 
         StringBuilder body = new StringBuilder();
         for (int i = 0; i < parts.size(); i++) {
+            // Parts with the same instructions follow each other and are written once.
+            if (parts.get(i).first() != i + 1) continue;
+            int next = i + 1;
+            while (next < parts.size() && parts.get(next).first() == i + 1) next++;
             CrochetPattern pattern = parts.get(i).result().pattern();
+            if (i > 0) body.append('\n');
             if (parts.size() > 1) {
-                body.append("PART ").append(i + 1).append(i == 0 ? " (body)" : "").append(": ")
-                        .append(pattern.rowCount()).append(" rows, ").append(pattern.totalStitches())
-                        .append(" stitches\n");
+                body.append(heading(parts, i, next)).append(": ").append(pattern.rowCount()).append(" rows, ")
+                        .append(pattern.totalStitches()).append(" stitches").append(next - i > 1 ? " each\n" : "\n");
             }
             body.append(pattern.instructions());
-            if (i < parts.size() - 1) body.append('\n');
         }
         String instructions = body.toString();
         appendLegend(text, instructions);
@@ -69,7 +74,8 @@ final class PatternText {
             text.append("\nJOINING\n");
             for (int i = 1; i < parts.size(); i++) {
                 Assembly.Joint joint = parts.get(i).seam();
-                text.append("Sew the open end of part ").append(i + 1).append(" to part ").append(joint.part());
+                text.append("Sew the open end of part ").append(i + 1).append(" (").append(parts.get(i).place())
+                        .append(") to part ").append(joint.part());
                 boolean oneRow = joint.firstRow() == joint.lastRow();
                 String rows = oneRow ? "row " + joint.firstRow() : "rows " + joint.firstRow() + " and " + joint.lastRow();
                 if (joint.row() < joint.firstRow() || joint.row() > joint.lastRow()) {
@@ -82,6 +88,19 @@ final class PatternText {
             }
         }
         return text.toString();
+    }
+
+    /** For example "PARTS 5 and 6 (left and right, make 2)", for the parts from an index up to another one. */
+    private static String heading(List<Assembly.Part> parts, int from, int to) {
+        if (to - from == 1) return "PART " + (from + 1) + " (" + parts.get(from).place() + ")";
+        List<String> numbers = IntStream.rangeClosed(from + 1, to).mapToObj(String::valueOf).toList();
+        List<String> places = parts.subList(from, to).stream().map(Assembly.Part::place).toList();
+        return "PARTS " + join(numbers) + " (" + join(places) + ", make " + (to - from) + ")";
+    }
+
+    private static String join(List<String> words) {
+        int last = words.size() - 1;
+        return String.join(", ", words.subList(0, last)) + " and " + words.get(last);
     }
 
     private static void appendLegend(StringBuilder text, String instructions) {

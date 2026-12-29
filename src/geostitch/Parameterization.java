@@ -163,6 +163,11 @@ public record Parameterization(CutMesh cut, SolverResult solution, List<Row> row
         return f[Seam.farthestVertex(mesh, f)] / (DEFAULT_ROWS + 0.5);
     }
 
+    /** The same piece worked from the instructions of a similar one. */
+    Parameterization withPattern(CrochetPattern other) {
+        return new Parameterization(cut, solution, rows, other);
+    }
+
     /** The point where the first row starts. */
     public double[] start() {
         return cut.mesh().position(cut.startSide()[0]);

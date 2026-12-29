@@ -11,6 +11,9 @@ import geostitch.solver.ConjugateGradientSolver;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -70,8 +73,7 @@ class AssemblyTest {
         for (int[] pair : new int[][] {{2, 3}, {4, 5}, {6, 7}}) {
             CrochetPattern left = result.parts().get(pair[0]).result().pattern();
             CrochetPattern right = result.parts().get(pair[1]).result().pattern();
-            assertEquals(left.rowCount(), right.rowCount());
-            assertEquals(left.totalStitches(), right.totalStitches(), 0.05 * left.totalStitches());
+            assertSame(left, right, "both use the same instructions");
         }
         // Together, the parts cover the model once, and a little more where limbs are sewn on.
         double area = 0;
@@ -89,12 +91,46 @@ class AssemblyTest {
     }
 
     @Test
+    void splitDoesNotDependOnTheStitchSize() {
+        TriangleMesh mesh = ObjReader.read(Path.of("examples", "teddy.obj"));
+        for (double size : new double[] {0.2, 0.12, 0.1, 0.045}) {
+            Assembly result = compute(mesh, size);
+            assertEquals(List.of("body", "top", "lower left", "lower right", "left", "right", "upper left", "upper right"),
+                    result.parts().stream().map(Assembly.Part::place).toList(), "stitch size " + size);
+            assertEquals(List.of(1, 2, 3, 3, 5, 5, 7, 7), result.parts().stream().map(Assembly.Part::first).toList());
+            assertTrue(result.warnings().isEmpty(), result.warnings().toString());
+        }
+    }
+
+    @Test
+    void pairsAreWrittenOnce() {
+        TriangleMesh mesh = MeshValidator.validate(ObjReader.read(Path.of("examples", "teddy.obj")));
+        String text = PatternText.write("teddy", mesh, compute(mesh, 0.1), null);
+        assertTrue(text.contains("PARTS 5 and 6 (left and right, make 2): "), text);
+        assertFalse(text.contains("PART 6"), text);
+        assertTrue(text.contains("Sew the open end of part 5 (left) to part 1 "), text);
+        assertTrue(text.contains("Sew the open end of part 6 (right) to part 1 "), text);
+        assertEquals(3, Pattern.compile("make 2").matcher(text).results().count());
+    }
+
+    @Test
+    void incompleteSplitsCarryAWarning() {
+        Assembly complete = compute(ObjReader.read(Path.of("examples", "teddy.obj")), 0.1);
+        List<Assembly.Part> parts = new ArrayList<>(complete.parts());
+        parts.remove(5);
+        List<String> warnings = new Assembly(parts).warnings();
+        assertEquals(1, warnings.size());
+        assertTrue(warnings.get(0).startsWith("Part 5 (left) has no equal on the other side"), warnings.get(0));
+        assertTrue(warnings.get(0).endsWith("Check the numbered parts in the viewer before you start."));
+    }
+
+    @Test
     void joiningTextNamesTheParts() {
         TriangleMesh mesh = MeshValidator.validate(TestMeshes.horned());
         String text = PatternText.write("test", mesh, compute(mesh, null), null);
         assertTrue(text.contains("PART 1 (body): "), text);
-        assertTrue(text.contains("PART 3: "), text);
-        assertTrue(text.contains("Sew the open end of part 2 to part 1 "), text);
+        assertTrue(text.contains("PARTS 2 and 3 (upper left and upper right, make 2): "), text);
+        assertTrue(text.contains("Sew the open end of part 2 (upper left) to part 1 "), text);
         assertTrue(text.contains("leave it open"), text);
     }
 

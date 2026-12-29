@@ -25,6 +25,12 @@ final class StitchMatcher {
      */
     private static final double ROUND_DRIFT = 2;
     private static final double ROUND_DRIFT_FRACTION = 0.06;
+    /**
+     * On small pieces such as arms, the shape hardly shows where the shaping is, and rows that are
+     * easy to work matter more. They count as round up to this fraction of the row.
+     */
+    private static final int SMALL_ROW = 30;
+    private static final double SMALL_DRIFT_FRACTION = 0.2;
     /** On other shapes, a row is aligned with the surface once a stitch drifts by more than this. */
     private static final double MAX_DRIFT = 1;
     private static final double MAX_DRIFT_FRACTION = 0.02;
@@ -64,13 +70,15 @@ final class StitchMatcher {
 
     /** Adds up the drift if every row were stretched uniformly, which is what even shaping aims at. */
     private static boolean isRound(List<double[]> offsets, int[] counts) {
+        boolean small = Arrays.stream(counts).max().orElseThrow() <= SMALL_ROW;
+        double fraction = small ? SMALL_DRIFT_FRACTION : ROUND_DRIFT_FRACTION;
         double[] drift = new double[counts[0]];
         for (int r = 1; r < counts.length; r++) {
             int m = counts[r - 1];
             double scale = (double) counts[r] / m;
             double[] total = offsets.get(r - 1).clone();
             for (int i = 0; i < m; i++) total[i] += drift[i] * scale;
-            if (largest(total) > Math.max(ROUND_DRIFT, ROUND_DRIFT_FRACTION * counts[r])) return false;
+            if (largest(total) > Math.max(ROUND_DRIFT, fraction * counts[r])) return false;
             drift = new double[counts[r]];
             for (int j = 0; j < drift.length; j++) {
                 double position = Math.max(0, Math.min(m - 1, (j + 0.5) / scale - 0.5));

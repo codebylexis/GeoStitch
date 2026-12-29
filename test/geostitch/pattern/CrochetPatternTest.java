@@ -134,6 +134,13 @@ class CrochetPatternTest {
     }
 
     @Test
+    void necksAreFound() {
+        assertEquals(6, circles(1, 1, 6, 14, 24, 30, 24, 16, 22, 28, 20, 10).narrowRow());
+        assertEquals(0, circles(1, 1, 6, 14, 24, 30, 28, 30, 24, 16, 10).narrowRow());
+        assertEquals(0, circles(1, 1, 6, 12, 10, 12, 12).narrowRow(), "small pieces are only a few stitches off");
+    }
+
+    @Test
     void openPiecesKeepTheirLastRow() {
         assertArrayEquals(new int[] {15, 9, 3}, CrochetPattern.stitchCounts(new double[] {15, 9, 3}, 1, true));
     }

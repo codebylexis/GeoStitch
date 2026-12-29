@@ -14,6 +14,11 @@ public final class CrochetPattern {
     private static final int COMFORTABLE_SHAPING = 3;
     /** Rows with more parts than this show running stitch counts. */
     private static final int MAX_UNCOUNTED_PARTS = 4;
+    /** Two pieces are alike if no row differs by more stitches than this, or by this fraction. */
+    private static final int ALIKE_STITCHES = 2;
+    private static final double ALIKE_FRACTION = 0.15;
+    /** A row is narrow if it has less than this fraction of the stitches before and after it. */
+    private static final double NARROW_FRACTION = 0.9;
     private static final int MAX_TOTAL_STITCHES = 200_000;
     private static final int MAX_ROW_STITCHES = 5_000;
 
@@ -88,6 +93,40 @@ public final class CrochetPattern {
     /** How a row is worked into the one below; row 1 is the first that has one below. */
     public int[] steps(int row) {
         return steps.get(row - 1).clone();
+    }
+
+    /** How many stitches are added or removed by increases and decreases, which is a measure of effort. */
+    public int shaping() {
+        return steps.stream().flatMapToInt(Arrays::stream).map(step -> Math.abs(step) - 1).sum();
+    }
+
+    /** Whether two pieces are so similar that they can be worked from the same instructions. */
+    public boolean isLike(CrochetPattern other) {
+        if (open != other.open || counts.length != other.counts.length) return false;
+        for (int i = 0; i < counts.length; i++) {
+            double tolerance = Math.max(ALIKE_STITCHES, ALIKE_FRACTION * counts[i]);
+            if (Math.abs(counts[i] - other.counts[i]) > tolerance) return false;
+        }
+        return true;
+    }
+
+    /**
+     * The first row, counted from 1, at which the piece is narrow between two clearly wider places,
+     * like a neck; 0 if there is none.
+     */
+    public int narrowRow() {
+        int narrowest = 0;
+        int widest = 0;
+        for (int i = 0; i < counts.length; i++) {
+            if (counts[i] >= counts[widest]) {
+                widest = narrowest = i;
+            } else if (counts[i] < counts[narrowest]) {
+                narrowest = i;
+            }
+            int limit = Math.min(counts[i], counts[widest]);
+            if (limit > GATHERED_STITCHES && counts[narrowest] < NARROW_FRACTION * limit) return narrowest + 1;
+        }
+        return 0;
     }
 
     /** Remarks about instructions that are hard to crochet. Empty for most patterns. */

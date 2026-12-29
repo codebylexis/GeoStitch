@@ -79,7 +79,14 @@ tracks this drift from row to row and moves the shaping to where the surface nee
 
 If the rows would split into separate loops, the model branches. GeoStitch then looks for
 the narrow places where arms, legs, ears or a head meet the rest, cuts there, and makes a
-pattern for each part.
+pattern for each part. Similar parts share their instructions:
+
+```
+PARTS 5 and 6 (left and right, make 2): 15 rows, 267 stitches each
+...
+Sew the open end of part 5 (left) to part 1 between rows 24 and 28, centered on stitch 15 of row 26.
+Sew the open end of part 6 (right) to part 1 between rows 23 and 27, centered on stitch 48 of row 27.
+```
 
 The math, the accuracy measurements and the references are in
 [ALGORITHMS.md](ALGORITHMS.md).
@@ -133,9 +140,10 @@ warning.
 - **Yarn stretches.** Patterns are computed from the shape of the model, so expect to adjust
   a little for your yarn and stuffing.
 - **Splitting into parts is not perfect.** Stretched or tilted versions of the example teddy
-  sometimes come out as 6, 7 or 9 parts instead of 8, for example with the head left on
-  the body. Check the numbered parts in the viewer before you start. A different stitch size
-  can change the result.
+  sometimes come out with fewer or more than 8 parts, for example with an ear left on the
+  head. The pattern usually warns you if a part seems to be missing or looks like two parts
+  in one, but less reliably if the model is tilted, so let it stand upright. Compare the
+  numbered parts in the viewer before you start.
 - **Stitches still drift a little on irregular shapes**, by up to 1.5 stitches in the example
   above.
 - **The yarn estimate is rough.** It assumes 7.5 stitch widths of yarn per single crochet, so
