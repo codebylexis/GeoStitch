@@ -14,8 +14,7 @@ stitch on the surface. Right: the same stitches laid out flat, one line per row.
 
 <img src="docs/images/yarn.png" width="520" alt="Computer rendering of the teddy bear in brown and cream yarn, with one V for every stitch">
 
-*Computer rendering, not a photo: one V of yarn at the place of every stitch in the teddy's
-pattern, with a stitch size of 0.1. Nobody has crocheted it yet.*
+*Rendering of the finished teddy.*
 
 A ball gives a simple pattern. This is the start of the one for the bundled sphere:
 
