@@ -2,6 +2,7 @@ package geostitch;
 
 import geostitch.mesh.MeshException;
 import geostitch.mesh.MeshValidator;
+import geostitch.mesh.ModelException;
 import geostitch.mesh.ObjReader;
 import geostitch.mesh.TriangleMesh;
 import geostitch.viewer.Viewer;
@@ -47,14 +48,23 @@ public final class Main {
             System.err.println("Error: " + e.getMessage());
             return FAILURE;
         }
+        PatternText.FinishedSize size = options.gauge() == null ? null
+                : PatternText.FinishedSize.of(mesh, options.gauge(), options.height());
         if (options.view()) {
-            return new Viewer(mesh, () -> compute(mesh, options), result -> deliver(result, options)).open()
-                    ? SUCCESS : FAILURE;
+            Viewer viewer = new Viewer(mesh, () -> compute(mesh, options, size),
+                    result -> deliver(mesh, result, options, size));
+            if (viewer.open()) return SUCCESS;
+            if (viewer.closedEarly()) System.err.println("Error: The window was closed before the pattern was ready.");
+            return FAILURE;
         }
         try {
-            return deliver(compute(mesh, options), options) == null ? SUCCESS : FAILURE;
-        } catch (RuntimeException e) {
+            return deliver(mesh, compute(mesh, options, size), options, size) == null ? SUCCESS : FAILURE;
+        } catch (ModelException e) {
             System.err.println("Error: " + e.getMessage());
+            return FAILURE;
+        } catch (RuntimeException | StackOverflowError | OutOfMemoryError e) {
+            System.err.println("Error: Something went wrong inside GeoStitch.");
+            e.printStackTrace();
             return FAILURE;
         }
     }
@@ -65,21 +75,22 @@ public final class Main {
                 ? ObjReader.readResource("sphere.obj") : ObjReader.read(options.mesh()));
     }
 
-    private static Parameterization compute(TriangleMesh mesh, Options options) {
-        return Parameterization.compute(mesh, options.seed(),
-                options.stitchWidth(), options.stitchHeight(), options.solver());
+    private static Assembly compute(TriangleMesh mesh, Options options, PatternText.FinishedSize size) {
+        return Assembly.compute(mesh, options.seed(),
+                size == null ? options.stitchWidth() : (Double) size.stitchWidth(),
+                size == null ? options.stitchHeight() : (Double) size.stitchHeight(), options.solver());
     }
 
     /** Prints or exports the pattern. Returns null, or a message if the file could not be written. */
-    private static String deliver(Parameterization result, Options options) {
+    private static String deliver(TriangleMesh mesh, Assembly result, Options options, PatternText.FinishedSize size) {
         String title = options.mesh() == null ? "sphere" : options.mesh().getFileName().toString();
-        String text = result.pattern().toText(title);
+        String text = PatternText.write(title, mesh, result, size);
         if (options.export() == null) {
             // The pattern contains a multiplication sign, which default Windows encodings can garble.
             new PrintStream(System.out, true, StandardCharsets.UTF_8).print(text);
             return null;
         }
-        for (String warning : result.pattern().warnings()) System.err.println("Warning: " + warning);
+        for (String warning : result.warnings()) System.err.println("Warning: " + warning);
         OpenOption[] mode = options.force()
                 ? new OpenOption[] {StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE}
                 : new OpenOption[] {StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE};

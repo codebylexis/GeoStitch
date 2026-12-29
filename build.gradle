@@ -49,6 +49,7 @@ sourceSets {
 
 test {
     useJUnitPlatform()
+    maxParallelForks = Math.max(1, Runtime.runtime.availableProcessors().intdiv(2))
 }
 
 // macOS only opens OpenGL windows on the main thread. Other systems reject this flag.
@@ -64,6 +65,27 @@ tasks.register('figures', JavaExec) {
     mainClass = 'geostitch.ReadmeFigures'
     args 'docs/images'
     javaLauncher = javaToolchains.launcherFor(java.toolchain)
+}
+
+// Opens a real window for some seconds. Not part of the build, because it needs a display.
+tasks.register('windowCheck', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'geostitch.viewer.WindowCheck'
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    if (System.getProperty('os.name').toLowerCase().contains('mac')) {
+        jvmArgs '-XstartOnFirstThread'
+    }
+}
+
+// Adds the example models to the download.
+distributions {
+    main {
+        contents {
+            from('examples') {
+                into 'examples'
+            }
+        }
+    }
 }
 
 // The same as in run for the start script made by installDist and distZip, which is shared by macOS and Linux.

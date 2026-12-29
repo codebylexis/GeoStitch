@@ -5,6 +5,12 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -32,6 +38,32 @@ class MeshRefinerTest {
             double[] p = refined.position(refined.triangle(t)[0]);
             assertTrue(Vec3.dot(refined.normal(t), Vec3.sub(p, new double[] {0, 1.5, 0})) > 0);
         }
+    }
+
+    @Test
+    void stoppingEarlyIsReported() {
+        List<LogRecord> records = new ArrayList<>();
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                records.add(record);
+            }
+
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        };
+        Logger log = Logger.getLogger(MeshRefiner.class.getName());
+        log.addHandler(handler);
+        try {
+            MeshRefiner.refine(TestMeshes.icosphere(1), 0.001);
+        } finally {
+            log.removeHandler(handler);
+        }
+        assertEquals(1, records.size());
+        assertEquals(Level.WARNING, records.get(0).getLevel());
     }
 
     @Test

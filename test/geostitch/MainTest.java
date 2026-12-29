@@ -74,6 +74,22 @@ class MainTest {
     }
 
     @Test
+    void gaugeAndHeightGiveRealSizes(@TempDir Path folder) throws IOException {
+        Path file = folder.resolve("pattern.txt");
+        assertEquals(0, Main.run("--no-view", "--gauge", "20 sc x 22 rows = 10cm", "--height", "15cm",
+                "--export", file.toString()));
+        String text = Files.readString(file);
+        assertTrue(text.contains("Gauge: 20 sc x 22 rows = 10cm\nFinished size: about 15.0 cm high, 15.0 cm wide"), text);
+        // Half the circumference of the sphere is 23.6 cm, or 51.8 rows; the last one or two are gathered.
+        assertTrue(text.contains("Total: 50 rows"), text);
+        // 707 square centimeters at 4.4 stitches each, 3.75 cm of yarn per stitch.
+        assertTrue(text.contains("Yarn: roughly 11"), text);
+        assertEquals(2, Main.run("--gauge", "20 sc x 22 rows = 10cm"));
+        assertEquals(2, Main.run("--height", "15cm"));
+        assertEquals(2, Main.run("--gauge", "20x22=10cm", "--height", "15cm", "--stitch-width", "1"));
+    }
+
+    @Test
     void insideOutMeshReachesTheViewerFacingOutward(@TempDir Path folder) throws IOException {
         Path file = Files.writeString(folder.resolve("m.obj"), TestMeshes.cubeObj(true));
         TriangleMesh mesh = Main.load(Options.parse(file.toString()));

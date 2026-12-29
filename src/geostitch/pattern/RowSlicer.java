@@ -4,7 +4,9 @@ import geostitch.geodesic.CutMesh;
 import geostitch.mesh.TriangleMesh;
 import geostitch.mesh.Vec3;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -19,6 +21,10 @@ public final class RowSlicer {
      * closed there if at most this many stitches are left per remaining row.
      */
     private static final int CLOSING_STITCHES = 24;
+
+    /** Bumps up to this many rows high and this fraction of a row around are not worked separately. */
+    private static final double BUMP_ROWS = 1.5;
+    private static final double BUMP_LENGTH = 0.25;
 
     private final CutMesh cut;
     private final TriangleMesh mesh;
@@ -35,17 +41,19 @@ public final class RowSlicer {
     /**
      * Returns the rows from the seed outwards.
      *
+     * @param end         rows farther from the seed than this are left out
      * @param stitchWidth separate loops shorter than this are ignored as surface noise;
      *                    longer ones mean that the shape branches, which is an error
      */
-    public static List<Row> slice(CutMesh cut, double[] g, double stitchHeight, double stitchWidth) {
+    public static List<Row> slice(CutMesh cut, double[] g, double stitchHeight, double stitchWidth,
+                                  double end) {
         int[] seam = cut.startSide();
         double total = cut.f()[seam[seam.length - 1]];
-        double count = Math.ceil(total / stitchHeight - 1e-9) - 1;
+        double count = end < total ? Math.floor(end / stitchHeight + 1e-6) : Math.ceil(total / stitchHeight - 1e-9) - 1;
         if (count < 1) {
             throw new PatternException(String.format(Locale.ROOT,
                     "The stitch height %.4g is too large: the surface is only %.4g from start to end.",
-                    stitchHeight, total));
+                    stitchHeight, Math.min(total, end)));
         }
         if (count > MAX_ROWS) {
             throw new PatternException("The stitch height is too small: it would give more than " + MAX_ROWS + " rows.");
@@ -56,7 +64,8 @@ public final class RowSlicer {
             double level = k * stitchHeight;
             Set<Integer> visited = new HashSet<>();
             Row row = slicer.mainLoop(level, visited);
-            if (slicer.hasOtherLoop(level, stitchWidth, visited)) {
+            if (slicer.hasOtherLoop(level, stitchHeight,
+                    Math.max(stitchWidth, BUMP_LENGTH * row.measuredLength()), stitchWidth, visited)) {
                 // One remaining row allows 24 stitches, two allow 12; more is not closed over.
                 double rowsLeft = Math.max(1, (total - level) / stitchHeight);
                 boolean closing = k > 1 && rowsLeft <= 2
@@ -78,7 +87,12 @@ public final class RowSlicer {
         return follow(level, seam[i], seam[i + 1], first, visited);
     }
 
-    private boolean hasOtherLoop(double level, double stitchWidth, Set<Integer> visited) {
+    /**
+     * Whether the slice has a loop that needs stitches of its own. Loops shorter than a
+     * stitch and low bumps do not count; the fabric simply stretches over them.
+     */
+    private boolean hasOtherLoop(double level, double stitchHeight, double bumpLength, double stitchWidth,
+                                 Set<Integer> visited) {
         for (int t = 0; t < mesh.triangleCount(); t++) {
             if (visited.contains(t)) continue;
             int[] tri = mesh.triangle(t);
@@ -86,11 +100,29 @@ public final class RowSlicer {
                 int a = tri[k];
                 int b = tri[(k + 1) % 3];
                 if (above(a, level) == above(b, level)) continue;
-                if (follow(level, a, b, t, visited).measuredLength() >= stitchWidth) return true;
+                double length = follow(level, a, b, t, visited).measuredLength();
+                boolean bump = length <= bumpLength
+                        && peakAbove(above(a, level) ? a : b, level) - level <= BUMP_ROWS * stitchHeight;
+                if (length >= stitchWidth && !bump) return true;
                 break;
             }
         }
         return false;
+    }
+
+    /** Largest f in the region above the level that contains the given vertex. */
+    private double peakAbove(int start, double level) {
+        Set<Integer> seen = new HashSet<>(Set.of(start));
+        Deque<Integer> pending = new ArrayDeque<>(seen);
+        double peak = level;
+        while (!pending.isEmpty()) {
+            int v = pending.remove();
+            peak = Math.max(peak, f[v]);
+            for (int t : mesh.trianglesAt(v)) {
+                for (int w : mesh.triangle(t)) if (above(w, level) && seen.add(w)) pending.add(w);
+            }
+        }
+        return peak;
     }
 
     private boolean above(int vertex, double level) {

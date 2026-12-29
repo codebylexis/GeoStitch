@@ -43,7 +43,8 @@ final class StitchMatcher {
         List<int[]> result = new ArrayList<>();
         double[] drift = new double[counts[0]];
         for (int r = 1; r < counts.length; r++) {
-            int[] steps = evenSteps(counts[r - 1], counts[r]);
+            // Shifting every other row keeps increases and decreases from lining up in a ridge.
+            int[] steps = evenSteps(counts[r - 1], counts[r], r % 2 == 0);
             if (!round) {
                 double[] target = targets(offsets.get(r - 1), drift, counts[r]);
                 drift = drift(steps, target, counts[r]);
@@ -148,6 +149,19 @@ final class StitchMatcher {
         return steps;
     }
 
+    /** The same, optionally shifted by half the distance between two increases or decreases. */
+    static int[] evenSteps(int from, int to, boolean shifted) {
+        int[] steps = evenSteps(from, to);
+        int run = 0;
+        while (run < steps.length && steps[run] == steps[0]) run++;
+        if (!shifted || run == steps.length) return steps;
+        // Half of the first run moves to the end of the row.
+        int moved = run / 2;
+        int[] result = new int[steps.length];
+        for (int i = 0; i < steps.length; i++) result[i] = steps[(i + moved) % steps.length];
+        return result;
+    }
+
     private static int step(int sign, int size) {
         return size == 1 ? 1 : sign * size;
     }
@@ -160,7 +174,7 @@ final class StitchMatcher {
         int m = target.length;
         int maxSize = Math.max(2, (Math.max(m, n) + Math.min(m, n) - 1) / Math.min(m, n));
         double[][] total = new double[m + 1][n + 1];
-        byte[][] taken = new byte[m + 1][n + 1];
+        short[][] taken = new short[m + 1][n + 1];
         for (double[] line : total) Arrays.fill(line, Double.POSITIVE_INFINITY);
         total[0][0] = 0;
         for (int i = 1; i <= m; i++) {
@@ -173,7 +187,7 @@ final class StitchMatcher {
                     double candidate = total[i - size][j - 1] + sum + SHAPING_PENALTY * (size - 1);
                     if (candidate < total[i][j]) {
                         total[i][j] = candidate;
-                        taken[i][j] = (byte) (size == 1 ? 1 : -size);
+                        taken[i][j] = (short) (size == 1 ? 1 : -size);
                     }
                 }
                 for (int size = 2; size <= Math.min(maxSize, j); size++) {
@@ -181,7 +195,7 @@ final class StitchMatcher {
                     double candidate = total[i - 1][j - size] + distance * distance + SHAPING_PENALTY * (size - 1);
                     if (candidate < total[i][j]) {
                         total[i][j] = candidate;
-                        taken[i][j] = (byte) size;
+                        taken[i][j] = (short) size;
                     }
                 }
             }

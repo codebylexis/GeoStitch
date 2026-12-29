@@ -35,7 +35,7 @@ public final class BfgsSolver implements Solver {
     public SolverResult solve(StitchEnergy energy, int maxIterations) {
         int n = energy.size();
         if (n > MAX_VERTICES) {
-            throw new IllegalArgumentException("The mesh has " + n + " vertices, too many for the BFGS solver (limit "
+            throw new SolverException("The mesh has " + n + " vertices, too many for the BFGS solver (limit "
                     + MAX_VERTICES + "). Use the cg solver.");
         }
         // Fixed vertices take no part, so the matrix only covers the free ones.

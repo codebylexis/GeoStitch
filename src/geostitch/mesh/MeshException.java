@@ -1,7 +1,7 @@
 package geostitch.mesh;
 
 /** The input mesh cannot be read or cannot be parameterized. The message is shown to the user. */
-public class MeshException extends RuntimeException {
+public class MeshException extends ModelException {
     public MeshException(String message) {
         super(message);
     }

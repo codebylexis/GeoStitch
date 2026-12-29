@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.util.Arrays;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -77,8 +78,43 @@ class ParameterizationTest {
     void scalingTheMeshAndTheStitchGivesTheSamePattern() {
         TriangleMesh mesh = TestMeshes.blob();
         TriangleMesh large = TestMeshes.map(mesh, p -> Vec3.scale(p, 1000));
-        assertEquals(compute(mesh, null, 0.2).pattern().toText("").split("\n\n", 2)[1],
-                compute(large, null, 200.0).pattern().toText("").split("\n\n", 2)[1]);
+        assertEquals(compute(mesh, null, 0.2).pattern().instructions(),
+                compute(large, null, 200.0).pattern().instructions());
+    }
+
+    @Test
+    void stitchCountsFollowTheMeasuredRowLengths() {
+        for (TriangleMesh mesh : new TriangleMesh[] {TestMeshes.blob(), TestMeshes.bulged()}) {
+            Parameterization result = compute(mesh, null, 0.08);
+            for (int r = 0; r < result.pattern().rowCount(); r++) {
+                assertEquals(Math.max(3, Math.round(result.rows().get(r).measuredLength() / 0.08)),
+                        result.pattern().stitches(r), 1e-9, "row " + (r + 1));
+            }
+        }
+    }
+
+    @Test
+    void denseMeshesAreSimplifiedWithoutChangingTheRows() {
+        Parameterization dense = compute(TestMeshes.icosphere(6), null, null);
+        assertTrue(dense.cut().mesh().vertexCount() < 10_000, dense.cut().mesh().vertexCount() + " vertices");
+        for (Row row : dense.rows()) {
+            if (row.f() > Math.PI - 0.4) continue;
+            double circle = 2 * Math.PI * Math.sin(row.f());
+            assertEquals(circle, row.measuredLength(), 0.05 * circle);
+        }
+    }
+
+    @Test
+    void automaticStartDoesNotDependOnTheVertexOrder() {
+        // Symmetric shapes have several equally good places to start.
+        for (TriangleMesh mesh : new TriangleMesh[] {TestMeshes.octahedron(), TestMeshes.icosphere(3),
+            TestMeshes.ellipsoid(4, 1, 1)}) {
+            double[] expected = compute(mesh, null, null).start();
+            for (int seed = 0; seed < 5; seed++) {
+                double[] start = compute(TestMeshes.shuffled(mesh, seed), null, null).start();
+                assertArrayEquals(expected, start, 1e-9, Arrays.toString(start));
+            }
+        }
     }
 
     @Test
@@ -145,7 +181,7 @@ class ParameterizationTest {
             compute(TestMeshes.bulged(), bottom, 0.08), compute(TestMeshes.blob(), null, 0.08)}) {
             double drift = FabricDrift.ofPattern(result);
             assertTrue(drift < 2, "drift " + drift);
-            assertTrue(drift < 0.6 * FabricDrift.ofEvenShaping(result), "drift " + drift);
+            assertTrue(drift < 0.7 * FabricDrift.ofEvenShaping(result), "drift " + drift);
         }
     }
 

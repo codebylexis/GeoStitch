@@ -145,8 +145,8 @@ public final class ReadmeFigures {
         double left = 50;
         double right = 610;
         double bottom = 310;
-        double unit = 37;
-        for (int y = 0; y <= 6; y += 2) {
+        double unit = 55;
+        for (int y = 0; y <= 4; y++) {
             line(left, bottom - y * unit, right, bottom - y * unit, y == 0 ? "#b0b0b0" : GRID, 1);
             text(left - 10, bottom - y * unit + 4, 12, SECONDARY, "end", "400", String.valueOf(y));
         }

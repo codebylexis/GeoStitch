@@ -3,8 +3,10 @@ package geostitch.mesh;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.logging.Logger;
 
 /**
  * Splits long edges at their midpoints without changing the surface.
@@ -14,6 +16,8 @@ import java.util.PriorityQueue;
  * angles of the new triangles from degenerating (Rivara, 1984).
  */
 public final class MeshRefiner {
+    private static final Logger LOG = Logger.getLogger(MeshRefiner.class.getName());
+
     /** Refinement stops here, so that tiny stitches cannot exhaust the memory. */
     private static final int MAX_VERTICES = 60_000;
 
@@ -43,6 +47,11 @@ public final class MeshRefiner {
         if (refiner.longest.isEmpty()) return mesh;
         while (!refiner.longest.isEmpty() && refiner.positions.size() < MAX_VERTICES) {
             refiner.split(refiner.longest.poll().key, maxEdge);
+        }
+        if (!refiner.longest.isEmpty()) {
+            LOG.warning(String.format(Locale.ROOT, "Stopped splitting triangles at %d vertices. The longest edge is "
+                    + "%.3g instead of %.3g, so rows may be less accurate. Use larger stitches to avoid this.",
+                    MAX_VERTICES, refiner.longest.peek().length, maxEdge));
         }
         return new TriangleMesh(refiner.positions.toArray(new double[0][]),
                 refiner.triangles.toArray(new int[0][]));

@@ -43,11 +43,23 @@ public final class SeedSelector {
 
     /** The vertex farthest from a point in a straight line. */
     private static int farthestFrom(TriangleMesh mesh, double[] point) {
-        int farthest = 0;
-        for (int v = 1; v < mesh.vertexCount(); v++) {
-            if (Vec3.distance(mesh.position(v), point) > Vec3.distance(mesh.position(farthest), point)) farthest = v;
+        double[] distance = new double[mesh.vertexCount()];
+        for (int v = 0; v < distance.length; v++) distance[v] = Vec3.distance(mesh.position(v), point);
+        return largest(mesh, distance);
+    }
+
+    /**
+     * The vertex with the largest value. Values that only differ by rounding count as equal
+     * and are decided by position, so the choice does not depend on vertex order.
+     */
+    static int largest(TriangleMesh mesh, double[] values) {
+        double limit = Arrays.stream(values).max().orElseThrow() * (1 - 1e-9);
+        int best = -1;
+        for (int v = 0; v < values.length; v++) {
+            if (values[v] >= limit
+                    && (best < 0 || Arrays.compare(mesh.position(v), mesh.position(best)) < 0)) best = v;
         }
-        return farthest;
+        return best;
     }
 
     public static int closestTo(TriangleMesh mesh, double[] point) {
@@ -57,9 +69,12 @@ public final class SeedSelector {
     }
 
     private static int closest(TriangleMesh mesh, List<Integer> candidates, double[] point) {
-        // Ties are broken by position so the choice does not depend on vertex order.
-        return candidates.stream().min(Comparator
-                .comparingDouble((Integer v) -> Vec3.distance(mesh.position(v), point))
-                .thenComparing(mesh::position, Arrays::compare)).orElseThrow();
+        double shortest = candidates.stream().mapToDouble(v -> Vec3.distance(mesh.position(v), point))
+                .min().orElseThrow();
+        double[][] bounds = mesh.bounds();
+        double limit = shortest + 1e-9 * Vec3.distance(bounds[0], bounds[1]);
+        // As in largest(), ties are decided by position.
+        return candidates.stream().filter(v -> Vec3.distance(mesh.position(v), point) <= limit)
+                .min(Comparator.comparing(mesh::position, Arrays::compare)).orElseThrow();
     }
 }

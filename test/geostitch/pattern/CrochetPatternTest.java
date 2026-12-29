@@ -3,6 +3,7 @@ package geostitch.pattern;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -68,24 +69,23 @@ class CrochetPatternTest {
     private static CrochetPattern circles(double width, double height, double... lengths) {
         List<Row> rows = new ArrayList<>();
         for (double length : lengths) rows.add(circle(length, rows.size() * height));
-        return CrochetPattern.fromRows(rows, width, height);
+        return CrochetPattern.fromRows(rows, width, height, false);
     }
 
     @Test
     void roundShapesGetEvenlySpreadShaping() {
-        String text = circles(0.5, 0.5, 3.1, 5.8, 9.2, 6.1, 0.6).toText("test");
+        String text = circles(0.5, 0.5, 3.1, 5.8, 9.2, 6.1, 0.6).instructions();
         assertTrue(text.contains("Row 1: 6 sc in a magic ring [6]\nRow 2: 6 inc [12]\nRow 3: (sc, inc) × 6 [18]\n"
                 + "Row 4: (sc, dec) × 6 [12]\n"), text);
         assertTrue(text.endsWith("gather the last 12 stitches and pull closed.\n"), text);
-        assertTrue(text.contains("US crochet terms"), text);
     }
-
 
     @Test
     void sharplyDecreasedLastRowIsGatheredInstead() {
-        assertArrayEquals(new int[] {15, 9}, CrochetPattern.stitchCounts(new double[] {15, 9, 3}, 1));
-        assertArrayEquals(new int[] {15, 9, 5}, CrochetPattern.stitchCounts(new double[] {15, 9, 5}, 1));
-        assertArrayEquals(new int[] {24, 8}, CrochetPattern.stitchCounts(new double[] {24, 8}, 1));
+        assertArrayEquals(new int[] {15, 9}, CrochetPattern.stitchCounts(new double[] {15, 9, 3}, 1, false));
+        assertArrayEquals(new int[] {15, 9, 5}, CrochetPattern.stitchCounts(new double[] {15, 9, 5}, 1, false));
+        assertArrayEquals(new int[] {22, 16, 8}, CrochetPattern.stitchCounts(new double[] {22, 16, 5}, 1, false));
+        assertArrayEquals(new int[] {24, 8}, CrochetPattern.stitchCounts(new double[] {24, 8}, 1, false));
     }
 
     @Test
@@ -96,14 +96,59 @@ class CrochetPatternTest {
         assertTrue(ring.get(0).contains("Row 1 has 37 stitches"), ring.get(0));
         CrochetPattern steep = circles(1, 1, 3, 20);
         assertTrue(steep.warnings().get(0).startsWith("Row 2 needs 7 stitches in one stitch"));
-        assertTrue(steep.toText("").contains("Warning: Row 2"));
+    }
+
+    @Test
+    void warningsNameTheLargestStepEvenIfTheRowChangesTheOtherWay() {
+        int[] shrinksButIncreases = {1, 4, -2, -2, -2, -2, -2, -2};
+        int[] growsButDecreases = {-4, 3, 3, 3, 1};
+        assertEquals("Row 2 needs 4 stitches in one stitch", firstWarning(14, 11, shrinksButIncreases));
+        assertEquals("Row 2 needs 4 stitches joined into one", firstWarning(8, 11, growsButDecreases));
+    }
+
+    private static String firstWarning(int from, int to, int[] steps) {
+        CrochetPattern pattern = new CrochetPattern(1, 1, false, new int[] {from, to}, List.of(steps));
+        return pattern.warnings().stream().filter(w -> w.startsWith("Row 2")).findFirst().orElseThrow().split("\\.")[0];
+    }
+
+    @Test
+    void shapingOfAlternateRowsIsStaggered() {
+        assertEquals("(3 sc, inc) × 6", CrochetPattern.describe(StitchMatcher.evenSteps(24, 30, false)));
+        assertEquals("2 sc, inc, (3 sc, inc) × 5, sc", CrochetPattern.describe(StitchMatcher.evenSteps(24, 30, true)));
+        for (int from = 3; from <= 40; from++) {
+            for (int to = 3; to <= 40; to++) {
+                int[] shifted = StitchMatcher.evenSteps(from, to, true);
+                int[] plain = StitchMatcher.evenSteps(from, to);
+                Arrays.sort(shifted);
+                Arrays.sort(plain);
+                assertArrayEquals(plain, shifted);
+            }
+        }
+    }
+
+    @Test
+    void longRowsShowRunningCounts() {
+        int[] steps = {1, 1, 2, 1, -2, 1, 1, 1, 2, 2, 1};
+        assertEquals("2 sc {2}, inc {4}, sc {5}, dec {6}, 3 sc {9}, 2 inc {13}, sc", CrochetPattern.describe(steps, 4));
+        assertEquals("2 sc, inc, sc, dec, 3 sc, 2 inc, sc", CrochetPattern.describe(steps));
+    }
+
+    @Test
+    void openPiecesKeepTheirLastRow() {
+        assertArrayEquals(new int[] {15, 9, 3}, CrochetPattern.stitchCounts(new double[] {15, 9, 3}, 1, true));
+    }
+
+    @Test
+    void warpingHandlesVeryLargeSteps() {
+        double[] target = {64, 192, 320};
+        assertArrayEquals(new int[] {128, 128, 128}, StitchMatcher.warp(target, 384));
     }
 
     @Test
     void stitchesThatDoNotFitAreRejected() {
-        assertThrows(PatternException.class, () -> CrochetPattern.stitchCounts(new double[] {1, 1}, 1));
-        assertThrows(PatternException.class, () -> CrochetPattern.stitchCounts(new double[] {6, 1, 6}, 1));
-        assertThrows(PatternException.class, () -> CrochetPattern.stitchCounts(new double[] {6, 60}, 0.001));
+        assertThrows(PatternException.class, () -> CrochetPattern.stitchCounts(new double[] {1, 1}, 1, false));
+        assertThrows(PatternException.class, () -> CrochetPattern.stitchCounts(new double[] {6, 1, 6}, 1, false));
+        assertThrows(PatternException.class, () -> CrochetPattern.stitchCounts(new double[] {6, 60}, 0.001, false));
     }
 
     @Test

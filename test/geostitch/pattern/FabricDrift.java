@@ -32,7 +32,7 @@ public final class FabricDrift {
     public static List<Double> perRow(Parameterization result, boolean evenShaping) {
         CrochetPattern pattern = result.pattern();
         return measure(result, evenShaping
-                ? r -> StitchMatcher.evenSteps(pattern.stitches(r - 1), pattern.stitches(r)) : pattern::steps);
+                ? r -> StitchMatcher.evenSteps(pattern.stitches(r - 1), pattern.stitches(r), r % 2 == 0) : pattern::steps);
     }
 
     private static double largest(List<Double> values) {

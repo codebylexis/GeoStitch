@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.function.ToDoubleFunction;
 import java.util.function.UnaryOperator;
 
 /** Meshes shared by the tests. */
@@ -124,6 +125,80 @@ public final class TestMeshes {
             double nearest = Math.min(Vec3.distance(p, left), Vec3.distance(p, right));
             return Vec3.scale(p, 1 + 1.5 * Math.exp(-nearest * nearest / 0.08));
         });
+    }
+
+    /**
+     * A teddy without fine detail: a body with a head, two ears, two arms and two legs. The
+     * surface surrounds a union of balls, smoothed where they meet.
+     */
+    public static TriangleMesh teddy() {
+        double[][] balls = {{0, 0, 0, 1}, {0, 1.45, 0, 0.8}, {-0.62, 2.2, 0, 0.3}, {0.62, 2.2, 0, 0.3},
+            {-1.15, 0.35, 0, 0.3}, {-1.6, 0.5, 0, 0.3}, {-2, 0.62, 0, 0.3},
+            {1.15, 0.35, 0, 0.3}, {1.6, 0.5, 0, 0.3}, {2, 0.62, 0, 0.3},
+            {-0.55, -1, 0.15, 0.38}, {-0.62, -1.5, 0.15, 0.38}, {-0.65, -1.9, 0.15, 0.38},
+            {0.55, -1, 0.15, 0.38}, {0.62, -1.5, 0.15, 0.38}, {0.65, -1.9, 0.15, 0.38}};
+        return isosurface(p -> {
+            double sum = 0;
+            for (double[] b : balls) sum += Math.exp(-12 * (Math.sqrt(Math.pow(p[0] - b[0], 2)
+                    + Math.pow(p[1] - b[1], 2) + Math.pow(p[2] - b[2], 2)) - b[3]));
+            return -Math.log(sum) / 12;
+        }, new double[] {-2.6, -2.6, -1.4}, 0.11, new int[] {48, 50, 26});
+    }
+
+    /** The zero level of a function that is negative inside, by marching tetrahedra on a grid. */
+    private static TriangleMesh isosurface(ToDoubleFunction<double[]> f, double[] origin, double step, int[] size) {
+        // Six tetrahedra around the diagonal of a cube; corner bits are x, y, z.
+        int[][] tetrahedra = {{0, 1, 3, 7}, {0, 3, 2, 7}, {0, 2, 6, 7}, {0, 6, 4, 7}, {0, 4, 5, 7}, {0, 5, 1, 7}};
+        List<double[]> positions = new ArrayList<>();
+        List<int[]> triangles = new ArrayList<>();
+        Map<Long, Integer> crossings = new HashMap<>();
+        int nx = size[0] + 1;
+        int ny = size[1] + 1;
+        for (int cell = 0; cell < size[0] * size[1] * size[2]; cell++) {
+            int x = cell % size[0];
+            int y = cell / size[0] % size[1];
+            int z = cell / size[0] / size[1];
+            for (int[] corners : tetrahedra) {
+                int[] id = new int[4];
+                double[][] p = new double[4][];
+                double[] value = new double[4];
+                List<Integer> in = new ArrayList<>();
+                List<Integer> out = new ArrayList<>();
+                for (int k = 0; k < 4; k++) {
+                    int i = x + (corners[k] & 1);
+                    int j = y + (corners[k] >> 1 & 1);
+                    int l = z + (corners[k] >> 2);
+                    id[k] = i + nx * (j + ny * l);
+                    p[k] = new double[] {origin[0] + i * step, origin[1] + j * step, origin[2] + l * step};
+                    value[k] = f.applyAsDouble(p[k]);
+                    (value[k] < 0 ? in : out).add(k);
+                }
+                if (in.isEmpty() || out.isEmpty()) continue;
+                int[][] edges = in.size() == 2
+                        ? new int[][] {{in.get(0), out.get(0)}, {in.get(0), out.get(1)},
+                            {in.get(1), out.get(1)}, {in.get(1), out.get(0)}}
+                        : in.size() == 1 ? out.stream().map(o -> new int[] {in.get(0), o}).toArray(int[][]::new)
+                        : in.stream().map(i -> new int[] {i, out.get(0)}).toArray(int[][]::new);
+                int[] polygon = new int[edges.length];
+                for (int k = 0; k < edges.length; k++) {
+                    int a = edges[k][0];
+                    int b = edges[k][1];
+                    polygon[k] = crossings.computeIfAbsent(TriangleMesh.edgeKey(id[a], id[b]), key -> {
+                        double t = Math.max(0.05, Math.min(0.95, value[a] / (value[a] - value[b])));
+                        positions.add(Vec3.lerp(p[a], p[b], t));
+                        return positions.size() - 1;
+                    });
+                }
+                double[] normal = Vec3.cross(Vec3.sub(positions.get(polygon[1]), positions.get(polygon[0])),
+                        Vec3.sub(positions.get(polygon[2]), positions.get(polygon[0])));
+                boolean outward = Vec3.dot(normal, Vec3.sub(p[out.get(0)], p[in.get(0)])) > 0;
+                for (int k = 1; k + 1 < polygon.length; k++) {
+                    triangles.add(outward ? new int[] {polygon[0], polygon[k], polygon[k + 1]}
+                            : new int[] {polygon[0], polygon[k + 1], polygon[k]});
+                }
+            }
+        }
+        return new TriangleMesh(positions.toArray(new double[0][]), triangles.toArray(new int[0][]));
     }
 
     /** Applies a function to every position. */

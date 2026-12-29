@@ -32,7 +32,16 @@ Large triangles make every later step inaccurate, and with very few triangles th
 can fit almost anything. `MeshRefiner` therefore splits edges until none is longer than
 two stitches. It always splits the longest edge of the mesh at its midpoint, together
 with its two triangles. This does not change the surface, and it keeps the triangles from
-becoming thin (Rivara, 1984).
+becoming thin (Rivara, 1984). It stops with a warning at 60,000 vertices.
+
+### Simplification
+
+Detail much finer than a stitch only costs time. In meshes with more than 5,000 vertices,
+`MeshSimplifier` therefore merges the ends of edges shorter than half a stitch, shortest
+edge first. One end moves onto the other, so the remaining vertices are still on the
+original surface. A merge is skipped if it would change the topology, turn a triangle by
+more than about 25° or create a long edge, which keeps creases. A sphere with 164,000
+vertices takes about 6 seconds this way, instead of 30.
 
 The result is accepted if both of these errors are at most 15 %: the RMS of
 `τ · ∇g − 1` (Section 4), and the difference between the solved and the measured row
@@ -91,7 +100,8 @@ false minima are raised afterwards, so that a path down to the seed exists from 
 
 **Seed:** the lowest vertex, or the middle of a flat base. If the rows split from there
 (Section 6), the two ends of the shape are tried: the vertex farthest from the center,
-and the vertex farthest from that one. A long shape is then worked lengthwise.
+and the vertex farthest from that one. A long shape is then worked lengthwise. Vertices that
+are equally good are told apart by position, so their order in the file does not matter.
 
 ---
 
@@ -203,7 +213,8 @@ end side. Rows do not have to pass through vertices, so the number of rows depen
 on the stitch height and not on the mesh.
 
 If a slice contains another loop at least one stitch long, the surface branches and
-another starting point is needed. Shorter loops are treated as surface noise. A split
+another starting point is needed. Shorter loops are treated as surface noise, and so are
+bumps at most 1.5 rows high and a quarter of the row around. A split
 within the last two rows is accepted if few stitches are left there, because the opening
 is closed anyway.
 
@@ -211,8 +222,9 @@ is closed anyway.
 
 ## 7. The pattern
 
-The stitch count of a row is `round(row length / stitch width)`, where the length is
-the jump of `g` across the seam.
+The stitch count of a row is `round(row length / stitch width)`. The length is measured
+along the row on the surface. The jump of `g` across the seam is nearly the same, but it
+carries the error of the least-squares fit, which can cost or add a stitch in some rows.
 
 ### Even shaping
 
@@ -220,7 +232,8 @@ To go from `m` to `n` stitches, let `k = min(m, n)`, `q = ⌊max(m, n) / k⌋` a
 `r = max(m, n) mod k`. Then `r` of the `k` groups join `q + 1` stitches and the
 others `q`. With `q = 1` these are increases (or decreases) and plain stitches. Each
 increase follows a run of plain stitches, and the lengths of the runs differ by at
-most one.
+most one. In every other row, half of the first run moves to the end. Otherwise the
+increases would line up, which makes a ball look like a polygon.
 
 ### Shaping that follows the surface
 
@@ -241,14 +254,43 @@ like AmiGo:
    squared distances to the target places, plus a fixed cost for each increase or decrease.
 
 The tests follow points through the written stitches and along the surface. On an
-irregular shape about 90 stitches around, they end up 1.3 stitches apart (RMS, worst row),
-compared to 5.4 with even shaping.
+irregular shape about 90 stitches around, they end up 1.5 stitches apart (RMS, worst row),
+compared to 3.2 with even shaping.
 
 ### The end
 
 Rows at the far end with fewer than three stitches are left out, and so are last rows that
-would have to join three or more stitches when the row before has at most 14. The opening
-is gathered instead.
+would have to join three or more stitches when the row before has at most 14. After a
+longer row, up to 28 stitches, the last row joins every two stitches instead. The opening is
+then gathered.
+
+---
+
+## 8. Models with several parts
+
+If no starting point works, the shape branches, and `LimbFinder` looks for limbs. Their tips
+are the local maxima of the distance from the lowest point, and the two ends of the shape.
+
+Around a tip, let `L` be the length of the curve at a certain distance and `A` the area
+inside it. On a ball, `L² / A` falls steadily from `4π` at the tip to `2π` at the equator.
+Along a limb it falls further, because `A` grows while `L` stays about the same, and it
+rises again once the curve has passed the joint and spreads over the body. The joint is the
+first minimum that is at most 7.5 and followed by a rise of at least 10 %. If
+the parts do not all work, the split is repeated with a rise of 20 %.
+
+The limb with the smallest area is cut off first, so ears are removed before the head they
+sit on. Before cutting,
+
+- the tip is moved to the point opposite the joint, so it does not depend on where the
+  distances were measured from;
+- the length is rounded to whole rows;
+- a limb similar to an earlier one gets the same length, so that pairs come out equal.
+
+`MeshCutter` splits the triangles along the curve and closes both sides with a flat cap.
+This is repeated until no limb is left. What remains of a limb at its joint stays on the
+body, unless the body cannot be worked with it. The limbs are worked from the tip to the joint and stay
+open there. The body is worked closed, and limbs are sewn onto it. The rows and the stitch given
+for a joint are the ones closest to the curve of the cut.
 
 ---
 

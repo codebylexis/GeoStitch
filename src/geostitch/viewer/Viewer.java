@@ -10,21 +10,25 @@ import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
+import com.jme3.renderer.queue.RenderQueue;
 import com.jme3.scene.Geometry;
 import com.jme3.scene.Mesh;
 import com.jme3.scene.Node;
 import com.jme3.scene.VertexBuffer;
 import com.jme3.system.AppSettings;
+import com.jme3.system.JmeContext;
 import com.jme3.util.BufferUtils;
+import geostitch.Assembly;
 import geostitch.Parameterization;
-import geostitch.mesh.MeshException;
+import geostitch.mesh.ModelException;
 import geostitch.mesh.TriangleMesh;
 import geostitch.mesh.Vec3;
-import geostitch.pattern.PatternException;
+import geostitch.pattern.CrochetPattern;
 import geostitch.pattern.Row;
 
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -36,12 +40,13 @@ import java.util.logging.Logger;
 public final class Viewer extends SimpleApplication {
     private static final Logger LOG = Logger.getLogger(Viewer.class.getName());
     private static final float FIELD_OF_VIEW = 45;
+    private static final int MAX_SHOWN_WARNINGS = 4;
     private static final float[] SEAM_COLOR = {0.2f, 0.45f, 1f};
     private static final float[] ARROW_COLOR = {1f, 0.15f, 0.1f};
 
     private final TriangleMesh mesh;
-    private final Callable<Parameterization> computation;
-    private final Function<Parameterization, String> delivery;
+    private final Callable<Assembly> computation;
+    private final Function<Assembly, String> delivery;
     private final double[] center;
     private final double radius;
 
@@ -49,14 +54,16 @@ public final class Viewer extends SimpleApplication {
     private final Node surface = new Node("surface");
     private BitmapText status;
     private volatile boolean failed;
+    private volatile boolean delivered;
+    private final CountDownLatch closed = new CountDownLatch(1);
 
     /**
      * @param mesh        a mesh whose triangles face outward
      * @param computation runs in the background while the window is open
      * @param delivery    receives the result; returns null, or a message to show if it could not be saved
      */
-    public Viewer(TriangleMesh mesh, Callable<Parameterization> computation,
-                  Function<Parameterization, String> delivery) {
+    public Viewer(TriangleMesh mesh, Callable<Assembly> computation,
+                  Function<Assembly, String> delivery) {
         this.mesh = mesh;
         this.computation = computation;
         this.delivery = delivery;
@@ -68,6 +75,7 @@ public final class Viewer extends SimpleApplication {
         appSettings.setTitle("GeoStitch");
         appSettings.setResolution(1080, 720);
         appSettings.setVSync(true);
+        appSettings.setAudioRenderer(null);
         // Gamma correction causes a black screen on some macOS/Metal drivers.
         appSettings.setGammaCorrection(false);
         setSettings(appSettings);
@@ -76,17 +84,51 @@ public final class Viewer extends SimpleApplication {
         setDisplayFps(false);
     }
 
-    /** Opens the window and waits until it is closed. Returns false if anything failed. */
+    /**
+     * Opens the window and waits until it is closed. Returns true if the pattern was
+     * delivered and nothing failed.
+     */
     public boolean open() {
-        start(true);
-        return !failed;
+        return open(JmeContext.Type.Display);
+    }
+
+    boolean open(JmeContext.Type type) {
+        // On macOS this runs the window and returns when it is closed. On other systems it
+        // returns at once, and the window runs on a thread of its own.
+        start(type);
+        try {
+            closed.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+        return delivered && !failed;
+    }
+
+    /** Whether the window was closed while the computation was still running. */
+    public boolean closedEarly() {
+        return !delivered && !failed;
+    }
+
+    @Override
+    public void destroy() {
+        try {
+            super.destroy();
+        } finally {
+            closed.countDown();
+        }
     }
 
     /** Called by jMonkeyEngine for errors in the window itself, such as missing OpenGL support. */
     @Override
     public void handleError(String message, Throwable error) {
         failed = true;
-        super.handleError(message, error);
+        try {
+            super.handleError(message, error);
+        } finally {
+            // Without a window, destroy() may never be called.
+            closed.countDown();
+        }
     }
 
     @Override
@@ -112,17 +154,19 @@ public final class Viewer extends SimpleApplication {
 
     private void compute() {
         try {
-            Parameterization result = computation.call();
+            Assembly result = computation.call();
             Mesh overlay = overlay(result);
-            Mesh chart = chart(result);
+            ChartLayout layout = ChartLayout.of(result, 2 * radius);
+            Mesh chart = chart(result, layout);
             String problem = delivery.apply(result);
+            delivered = true;
             if (problem != null) failed = true;
-            enqueue(() -> show(result, overlay, chart, problem));
+            enqueue(() -> show(result, overlay, chart, layout, problem));
         } catch (Throwable e) {
             // Nothing else reports errors on this thread, so catch every kind.
             failed = true;
             // A stack trace only helps with errors that are not about the model.
-            if (e instanceof PatternException || e instanceof MeshException) {
+            if (e instanceof ModelException) {
                 LOG.severe(e.getMessage());
             } else {
                 LOG.log(Level.SEVERE, "Computation failed", e);
@@ -132,71 +176,117 @@ public final class Viewer extends SimpleApplication {
         }
     }
 
-    private void show(Parameterization result, Mesh overlay, Mesh chartMesh, String problem) {
+    private void show(Assembly result, Mesh overlay, Mesh chartMesh, ChartLayout layout, String problem) {
         addToSurface(markerGeometry("overlay", overlay));
-        Geometry chart = markerGeometry("chart", chartMesh);
+        Node chart = new Node("chart");
+        chart.attachChild(markerGeometry("stitches", chartMesh));
         rootNode.attachChild(chart);
+        if (result.parts().size() > 1) addPartNumbers(result, layout, chart);
 
         // Surface on the left, chart on the right, the pair centered on the origin.
-        double chartWidth = longestRow(result);
-        double gap = 0.5 * radius;
-        double width = 2 * radius + gap + chartWidth;
+        double width = 2 * radius + 0.5 * radius + layout.width();
         surface.setLocalTranslation((float) (radius - width / 2), 0, 0);
         surface.setLocalRotation(new Quaternion().fromAngleAxis(seamAngle(result), Vector3f.UNIT_Y));
-        double top = lastRow(result).f();
-        chart.setLocalTranslation((float) (width / 2 - chartWidth), (float) (-top / 2), 0);
-        frame(width, Math.max(2 * radius, top));
-        StringBuilder text = new StringBuilder("Done: " + result.pattern().rowCount() + " rows, "
-                + result.pattern().totalStitches() + " stitches");
+        chart.setLocalTranslation((float) (width / 2 - layout.width()), (float) (-layout.height() / 2), 0);
+        frame(width, Math.max(2 * radius, layout.height()));
+
+        StringBuilder text = new StringBuilder("Done: ");
+        if (result.parts().size() > 1) text.append(result.parts().size()).append(" parts, ");
+        text.append(result.totalRows()).append(" rows, ").append(result.totalStitches()).append(" stitches");
         if (problem != null) text.append("\n").append(problem);
-        for (String warning : result.pattern().warnings()) text.append("\nWarning: ").append(warning);
-        boolean clean = problem == null && result.pattern().warnings().isEmpty();
-        showStatus(text.toString(), clean ? ColorRGBA.Green : ColorRGBA.Yellow);
+        List<String> warnings = result.warnings();
+        for (int i = 0; i < Math.min(warnings.size(), MAX_SHOWN_WARNINGS); i++) {
+            text.append("\nWarning: ").append(warnings.get(i));
+        }
+        if (warnings.size() > MAX_SHOWN_WARNINGS) {
+            text.append("\n").append(warnings.size() - MAX_SHOWN_WARNINGS).append(" more warnings in the pattern");
+        }
+        showStatus(text.toString(), problem == null && warnings.isEmpty() ? ColorRGBA.Green : ColorRGBA.Yellow);
     }
 
-    /** Rotation about the vertical axis that brings the seam to the front, slightly left of the middle. */
-    private float seamAngle(Parameterization result) {
-        int[] seam = result.cut().startSide();
-        double[] middle = Vec3.sub(result.cut().mesh().position(seam[seam.length / 2]), center);
+    /**
+     * Rotation about the vertical axis that brings the seam of a single piece to the front,
+     * slightly left of the middle. Models with several parts are shown as they are.
+     */
+    private float seamAngle(Assembly result) {
+        if (result.parts().size() > 1) return 0;
+        Parameterization piece = result.parts().get(0).result();
+        int[] seam = piece.cut().startSide();
+        double[] middle = Vec3.sub(piece.cut().mesh().position(seam[seam.length / 2]), center);
         return (float) (-Math.atan2(middle[0], middle[2]) - Math.toRadians(25));
     }
 
-    /** Stitches in every row, arrows on the middle row, and the seam. */
-    private Mesh overlay(Parameterization result) {
+    /** Stitches in every row, arrows on the middle row, and the seam of every part. */
+    private static Mesh overlay(Assembly result) {
         MarkerMesh markers = new MarkerMesh();
         double size = markerSize(result);
-        eachStitch(result, (row, point, color) -> markers.addDot(point.position(), 0.22 * size, color));
+        for (Assembly.Part part : result.parts()) {
+            Parameterization piece = part.result();
+            eachStitch(piece, (row, point, color) -> markers.addDot(point.position(), 0.22 * size, color));
 
-        // Drawing arrows on one row only keeps the surface visible.
-        int middle = result.pattern().rowCount() / 2;
-        Row row = result.rows().get(middle);
-        TriangleMesh cutMesh = result.cut().mesh();
-        int stitches = result.pattern().stitches(middle);
-        for (int i = 0; i < stitches; i++) {
-            Row.Point point = row.at((i + 0.5) / stitches * row.length());
-            double[] gradient = cutMesh.gradient(point.triangle(), result.solution().g());
-            markers.addArrow(point.position(), Vec3.scale(gradient, 0.9 * size), 0.12 * size, ARROW_COLOR);
-        }
+            // Drawing arrows on one row only keeps the surface visible.
+            int middle = piece.pattern().rowCount() / 2;
+            Row row = piece.rows().get(middle);
+            TriangleMesh cutMesh = piece.cut().mesh();
+            int stitches = piece.pattern().stitches(middle);
+            for (int i = 0; i < stitches; i++) {
+                Row.Point point = row.at((i + 0.5) / stitches * row.length());
+                double[] gradient = cutMesh.gradient(point.triangle(), piece.solution().g());
+                markers.addArrow(point.position(), Vec3.scale(gradient, 0.9 * size), 0.12 * size, ARROW_COLOR);
+            }
 
-        int[] seam = result.cut().startSide();
-        for (int i = 0; i + 1 < seam.length; i++) {
-            double[] from = cutMesh.position(seam[i]);
-            double[] to = cutMesh.position(seam[i + 1]);
-            int dots = (int) Math.min(100, Math.ceil(Vec3.distance(from, to) / (0.2 * size)));
-            for (int k = 0; k < dots; k++) {
-                markers.addDot(Vec3.lerp(from, to, (double) k / dots), 0.15 * size, SEAM_COLOR);
+            int[] seam = piece.cut().startSide();
+            for (int i = 0; i + 1 < seam.length; i++) {
+                // The cap of an open piece lies inside the model and has no stitches.
+                if (part.open() && piece.cut().f()[seam[i + 1]] > lastRow(piece).f()) break;
+                double[] from = cutMesh.position(seam[i]);
+                double[] to = cutMesh.position(seam[i + 1]);
+                int dots = (int) Math.min(100, Math.ceil(Vec3.distance(from, to) / (0.2 * size)));
+                for (int k = 0; k < dots; k++) {
+                    markers.addDot(Vec3.lerp(from, to, (double) k / dots), 0.15 * size, SEAM_COLOR);
+                }
             }
         }
         return markers.build();
     }
 
-    /** The same stitches laid out flat, with g to the right and f upwards. */
-    private Mesh chart(Parameterization result) {
+    /** The same stitches laid out flat, part by part, with g to the right and f upwards. */
+    private static Mesh chart(Assembly result, ChartLayout layout) {
         MarkerMesh markers = new MarkerMesh();
         double size = markerSize(result);
-        eachStitch(result, (row, point, color) ->
-                markers.addDot(new double[] {point.g(), row.f(), 0}, 0.2 * size, color));
+        for (int i = 0; i < result.parts().size(); i++) {
+            double[] corner = layout.corners().get(i);
+            eachStitch(result.parts().get(i).result(), (row, point, color) -> markers.addDot(
+                    new double[] {corner[0] + point.g(), corner[1] + row.f(), 0}, 0.2 * size, color));
+        }
         return markers.build();
+    }
+
+    /** Numbers the parts as in the pattern, on the chart and next to the start of each limb. */
+    private void addPartNumbers(Assembly result, ChartLayout layout, Node chart) {
+        double size = 2.5 * markerSize(result);
+        for (int i = 0; i < result.parts().size(); i++) {
+            double[] corner = layout.corners().get(i);
+            BitmapText onChart = partNumber(i, size);
+            onChart.setLocalTranslation((float) (corner[0] - 0.8 * size), (float) (corner[1] + 1.5 * size), 0);
+            chart.attachChild(onChart);
+            if (i == 0) continue;
+            double[] start = result.parts().get(i).result().start();
+            double[] outward = Vec3.sub(start, center);
+            double[] place = Vec3.addScaled(Vec3.sub(start, center), outward, 1.2 * size / Vec3.norm(outward));
+            BitmapText onModel = partNumber(i, size);
+            onModel.setLocalTranslation((float) (place[0] - onModel.getLineWidth() / 2),
+                    (float) (place[1] + onModel.getLineHeight() / 2), (float) place[2]);
+            surface.attachChild(onModel);
+        }
+    }
+
+    private BitmapText partNumber(int index, double size) {
+        BitmapText text = new BitmapText(guiFont);
+        text.setSize((float) size);
+        text.setText(String.valueOf(index + 1));
+        text.setQueueBucket(RenderQueue.Bucket.Transparent);
+        return text;
     }
 
     private interface StitchConsumer {
@@ -216,18 +306,13 @@ public final class Viewer extends SimpleApplication {
     }
 
     /** Markers are scaled to the shorter side of a stitch, so that they do not overlap. */
-    private static double markerSize(Parameterization result) {
-        Row first = result.rows().get(0);
-        return Math.min(first.f(), first.length() / result.pattern().stitches(0));
+    private static double markerSize(Assembly result) {
+        CrochetPattern pattern = result.parts().get(0).result().pattern();
+        return Math.min(pattern.stitchWidth(), pattern.stitchHeight());
     }
 
     private static Row lastRow(Parameterization result) {
         return result.rows().get(result.pattern().rowCount() - 1);
-    }
-
-    private static double longestRow(Parameterization result) {
-        List<Row> rows = result.rows();
-        return rows.stream().mapToDouble(Row::length).max().orElseThrow();
     }
 
     private void addToSurface(Geometry geometry) {

@@ -10,12 +10,9 @@ import java.util.List;
 public final class Seam {
     private Seam() {}
 
-    public static int farthestVertex(double[] f) {
-        int farthest = 0;
-        for (int v = 1; v < f.length; v++) {
-            if (f[v] > f[farthest]) farthest = v;
-        }
-        return farthest;
+    /** The vertex with the largest distance f. */
+    public static int farthestVertex(TriangleMesh mesh, double[] f) {
+        return SeedSelector.largest(mesh, f);
     }
 
     /**
@@ -24,7 +21,7 @@ public final class Seam {
      */
     public static int[] trace(TriangleMesh mesh, double[] f) {
         List<Integer> path = new ArrayList<>();
-        int current = farthestVertex(f);
+        int current = farthestVertex(mesh, f);
         path.add(current);
         while (f[current] > 0) {
             int next = -1;

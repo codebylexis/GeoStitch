@@ -1,5 +1,6 @@
 package geostitch;
 
+import geostitch.pattern.Gauge;
 import geostitch.solver.BfgsSolver;
 import geostitch.solver.ConjugateGradientSolver;
 import geostitch.solver.Solver;
@@ -10,14 +11,16 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 
 /** Command-line options. Null fields were not given. */
-public record Options(Path mesh, Double stitchWidth, Double stitchHeight, double[] seed,
-                      Solver solver, Path export, boolean force, boolean view, boolean help) {
+public record Options(Path mesh, Double stitchWidth, Double stitchHeight, Gauge gauge, Gauge.Length height,
+                      double[] seed, Solver solver, Path export, boolean force, boolean view, boolean help) {
 
     public static final String USAGE = """
             Usage: geostitch [mesh.obj] [options]
 
+              --gauge "G"         your gauge, such as "20 sc x 22 rows = 10cm"; needs --height
+              --height L          height of the finished piece, such as 15cm or 6in
               --stitch-width W    stitch width in model units (default: same as the height)
-              --stitch-height H   stitch height in model units (default: about 20 rows)
+              --stitch-height H   stitch height in model units (default: about 20 rows, or 30 with several parts)
               --seed X,Y,Z        start at the vertex closest to this point (default: chosen automatically)
               --solver cg|bfgs    solver for the stitch coordinate (default: cg)
               --export FILE       write the pattern to a text file
@@ -25,6 +28,7 @@ public record Options(Path mesh, Double stitchWidth, Double stitchHeight, double
               --no-view           do not open the 3D window
               --help              show this text
 
+            Give either --gauge with --height, or stitch sizes, or neither.
             Without a mesh file, the bundled sphere is used.
             """;
 
@@ -32,6 +36,8 @@ public record Options(Path mesh, Double stitchWidth, Double stitchHeight, double
         Path mesh = null;
         Double width = null;
         Double height = null;
+        Gauge gauge = null;
+        Gauge.Length finished = null;
         double[] seed = null;
         Solver solver = new ConjugateGradientSolver();
         Path export = null;
@@ -43,6 +49,8 @@ public record Options(Path mesh, Double stitchWidth, Double stitchHeight, double
             switch (option) {
                 case "--stitch-width" -> width = size(option, value(args, ++i));
                 case "--stitch-height" -> height = size(option, value(args, ++i));
+                case "--gauge" -> gauge = Gauge.parse(value(args, ++i));
+                case "--height" -> finished = Gauge.parseLength(value(args, ++i));
                 case "--seed" -> seed = point(value(args, ++i));
                 case "--solver" -> solver = solver(value(args, ++i));
                 case "--export" -> export = path(value(args, ++i));
@@ -56,8 +64,14 @@ public record Options(Path mesh, Double stitchWidth, Double stitchHeight, double
                 }
             }
         }
+        if ((gauge == null) != (finished == null)) {
+            throw new IllegalArgumentException("--gauge and --height have to be used together");
+        }
+        if (gauge != null && (width != null || height != null)) {
+            throw new IllegalArgumentException("Use either --gauge or --stitch-width and --stitch-height, not both");
+        }
         if (export != null) checkExport(export, mesh, force);
-        return new Options(mesh, width, height, seed, solver, export, force, view, help);
+        return new Options(mesh, width, height, gauge, finished, seed, solver, export, force, view, help);
     }
 
     private static void checkExport(Path export, Path mesh, boolean force) {
