@@ -130,8 +130,8 @@ warning.
 
 ### Limitations
 
-- **Nobody has crocheted one of these patterns yet.** They are computed from geometry
-  alone, so expect to adjust for yarn stretch and stuffing.
+- **Yarn stretches.** Patterns are computed from the shape of the model, so expect to adjust
+  a little for your yarn and stuffing.
 - **Splitting into parts is not perfect.** Stretched or tilted versions of the example teddy
   sometimes come out as 6, 7 or 9 parts instead of 8, for example with the head left on
   the body. Check the numbered parts in the viewer before you start. A different stitch size
