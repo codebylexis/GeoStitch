@@ -276,27 +276,26 @@ Around a tip, let `L` be the length of the curve at a certain distance and `A` t
 inside it. On a ball, `L² / A` falls steadily from `4π` at the tip to `2π` at the equator.
 Along a limb it falls further, because `A` grows while `L` stays about the same, and it
 rises again once the curve has passed the joint and spreads over the body. The joint is the
-first minimum that is at most 7.5 and followed by a rise of at least 10 %. If
-the parts do not all work, the split is repeated with a rise of 20 % and
-then 30 %, and finally with larger steps.
+first minimum that is at most 7.5 and followed by a rise of at least 10 %. If the parts
+do not all work, the split is repeated with a rise of 20 % and then 30 %, and finally with
+larger and smaller steps.
 
 The limb with the smallest area is cut off first, so ears are removed before the head they
 sit on. Before cutting,
 
 - the tip is moved to the point opposite the joint, so it does not depend on where the
   distances were measured from;
-- the length is rounded to whole rows;
 - a limb similar to an earlier one gets the same length, so that pairs come out equal.
 
 The curves are examined at steps of 1/30 of the size of the model, or of one row if that is
-more, and lower bumps are ignored. The same model is therefore split in the same way with
-small and with large stitches.
+more, and lower bumps are ignored. The cuts are then repeated after whole rows. The
+same model is therefore split in the same way with small and with large stitches.
 
 `MeshCutter` splits the triangles along the curve and closes both sides with a flat cap.
 This is repeated until no limb is left. What remains of a limb at its joint stays on the
-body, unless the body cannot be worked with it. The limbs are worked from the tip to the joint and stay
-open there. The body is worked closed, and limbs are sewn onto it. The rows and the stitch given
-for a joint are the ones closest to the curve of the cut.
+body, unless the body cannot be worked with it. The limbs are worked from the tip to the
+joint and stay open there. The body is worked closed, and limbs are sewn onto it. The rows
+and the stitch given for a joint are the ones closest to the curve of the cut.
 
 Limbs with equally many rows, in which no row differs by more than two stitches or 15 %, are
 worked from the same instructions: those with the least shaping. The pattern contains a warning

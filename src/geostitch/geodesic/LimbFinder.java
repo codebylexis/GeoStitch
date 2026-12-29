@@ -57,18 +57,16 @@ public final class LimbFinder {
     /**
      * The smallest limb, or null if there is none. Small ones come first because they can sit on larger ones.
      *
-     * @param rowHeight limbs are cut off after whole rows
-     * @param detail  size of the smallest features to look at, at least the row height. If this does not
-     *                depend on the stitches, the same model is split in the same way at every size
+     * @param detail  size of the steps from the tip to the joint, and of the smallest features to look at
      * @param earlier limbs that were already cut off; a similar one gets the same length
      * @param growth  factor by which the ratio has to grow beyond the joint; more than 1
      * @param stubs   whether to cut off what is left of an earlier limb at its joint, too
      */
-    public static Limb find(TriangleMesh mesh, double rowHeight, double detail, List<Limb> earlier,
+    public static Limb find(TriangleMesh mesh, double detail, List<Limb> earlier,
                             double growth, boolean stubs) {
         List<Joint> joints = new ArrayList<>();
         for (int tip : tips(mesh, MIN_RISE * detail)) {
-            Joint joint = joint(mesh, tip, rowHeight, detail, growth);
+            Joint joint = joint(mesh, tip, detail, growth);
             if (joint != null && (stubs || !isStub(mesh, joint, earlier))) joints.add(joint);
         }
         joints.sort(Comparator.comparingDouble(Joint::area));
@@ -80,7 +78,7 @@ public final class LimbFinder {
             double[] fromJoint = GeodesicDistance.compute(limb.mesh,
                     SeedSelector.closestTo(limb.mesh, limb.jointCenter()));
             double[] opposite = limb.mesh.position(Seam.farthestVertex(limb.mesh, fromJoint));
-            Joint centered = joint(mesh, SeedSelector.closestTo(mesh, opposite), rowHeight, detail, growth);
+            Joint centered = joint(mesh, SeedSelector.closestTo(mesh, opposite), detail, growth);
             if (centered == null || centered.area > 1.5 * joint.area) return limb;
             Limb better = cut(mesh, likeEarlier(mesh, centered, detail, earlier));
             if (better == null) better = cut(mesh, centered);
@@ -113,6 +111,14 @@ public final class LimbFinder {
         return joint;
     }
 
+    /** Cuts off a limb at a known place, or returns null if that is not possible. */
+    public static Limb cut(TriangleMesh mesh, double[] tip, double length) {
+        int vertex = SeedSelector.closestTo(mesh, tip);
+        double[] distance = GeodesicDistance.compute(mesh, vertex);
+        double[] measured = lengthAndArea(mesh, distance, length);
+        return cut(mesh, new Joint(vertex, distance, length, measured[0], measured[1]));
+    }
+
     private static Limb cut(TriangleMesh mesh, Joint joint) {
         MeshCutter.Halves halves = MeshCutter.cut(mesh, joint.distance, joint.level);
         return halves == null ? null : new Limb(halves.inside(), mesh.position(joint.tip), joint.level,
@@ -120,7 +126,7 @@ public final class LimbFinder {
     }
 
     /** The first joint on the way outwards from a tip, or null. */
-    private static Joint joint(TriangleMesh mesh, int tip, double rowHeight, double detail, double growth) {
+    private static Joint joint(TriangleMesh mesh, int tip, double detail, double growth) {
         double totalArea = 0;
         for (int t = 0; t < mesh.triangleCount(); t++) totalArea += mesh.area(t);
         double[] distance = GeodesicDistance.compute(mesh, tip);
@@ -144,10 +150,7 @@ public final class LimbFinder {
                     continue;
                 }
                 if (joint.level >= split || joint.area >= totalArea / 2) return null;
-                // Cut after whole rows, so that nothing is lost at the joint and pairs come out equal.
-                double level = Math.rint(joint.level / rowHeight) * rowHeight;
-                double[] rounded = lengthAndArea(mesh, distance, level);
-                return new Joint(tip, distance, level, rounded[0], rounded[1]);
+                return joint;
             }
         }
         return null;

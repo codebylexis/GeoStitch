@@ -45,7 +45,8 @@ public record Assembly(List<Part> parts) {
     private record Search(double growth, double step) {}
 
     private static final List<Search> SEARCHES =
-            List.of(new Search(1.1, 1), new Search(1.2, 1), new Search(1.3, 1), new Search(1.1, 1.4));
+            List.of(new Search(1.1, 1), new Search(1.2, 1),
+            new Search(1.3, 1), new Search(1.1, 1.4), new Search(1.1, 0.7));
 
     /**
      * @param result the piece, in the coordinates of the model
@@ -106,18 +107,18 @@ public record Assembly(List<Part> parts) {
     /** Returns null if there are no limbs. */
     private static Assembly split(TriangleMesh mesh, double width, double height, Search search, Solver solver) {
         // Cut off every limb, even if the body would work sooner: then arms and ears come in equal pairs.
-        List<LimbFinder.Limb> limbs = new ArrayList<>();
-        double detail = search.step * Math.max(height, defaultHeight(mesh));
-        TriangleMesh body = cutLimbs(mesh, height, detail, limbs, search.growth, false);
-        if (limbs.isEmpty()) return null;
+        LimbCutter cutter = new LimbCutter(mesh, height, search.step * Math.max(height, defaultHeight(mesh)));
+        cutter.cutAll(search.growth, false);
+        if (cutter.limbs.isEmpty()) return null;
         Parameterization main;
         try {
-            main = computeBody(body, width, height, solver);
+            main = computeBody(cutter.body, width, height, solver);
         } catch (UnsuitableStartException e) {
             // What is left at the joints can be in the way.
-            body = cutLimbs(body, height, detail, limbs, search.growth, true);
-            main = computeBody(body, width, height, solver);
+            cutter.cutAll(search.growth, true);
+            main = computeBody(cutter.body, width, height, solver);
         }
+        List<LimbFinder.Limb> limbs = cutter.limbs;
         // Largest first, which also puts the two of a pair next to each other.
         limbs.sort(Comparator.comparingDouble(LimbFinder.Limb::area).reversed());
 
@@ -180,17 +181,38 @@ public record Assembly(List<Part> parts) {
         return text.isEmpty() ? "middle" : text;
     }
 
-    /** Adds the limbs of a mesh to the list and returns the rest of it. */
-    private static TriangleMesh cutLimbs(TriangleMesh mesh, double rowHeight, double detail, List<LimbFinder.Limb> limbs,
-                                         double growth, boolean stubs) {
-        TriangleMesh rest = mesh;
-        while (limbs.size() < MAX_LIMBS) {
-            LimbFinder.Limb limb = LimbFinder.find(rest, rowHeight, detail, limbs, growth, stubs);
-            if (limb == null) break;
-            limbs.add(limb);
-            rest = limb.body();
+    /**
+     * Cuts the limbs off a model. They are searched for in steps that do not depend on the stitches,
+     * so that the model is split in the same way at every size. The same cuts are then made after
+     * whole rows, so that nothing is lost at the joints.
+     */
+    private static final class LimbCutter {
+        private final double rowHeight;
+        private final double detail;
+        private final List<LimbFinder.Limb> found = new ArrayList<>();
+        private TriangleMesh searched;
+        private final List<LimbFinder.Limb> limbs = new ArrayList<>();
+        private TriangleMesh body;
+
+        LimbCutter(TriangleMesh mesh, double rowHeight, double detail) {
+            this.rowHeight = rowHeight;
+            this.detail = detail;
+            searched = mesh;
+            body = mesh;
         }
-        return rest;
+
+        void cutAll(double growth, boolean stubs) {
+            while (found.size() < MAX_LIMBS) {
+                LimbFinder.Limb next = LimbFinder.find(searched, detail, found, growth, stubs);
+                if (next == null) return;
+                found.add(next);
+                searched = next.body();
+                LimbFinder.Limb limb = LimbFinder.cut(body, next.tip(), Math.rint(next.length() / rowHeight) * rowHeight);
+                if (limb == null) throw new PatternException("A limb could not be cut off after a whole row.");
+                limbs.add(limb);
+                body = limb.body();
+            }
+        }
     }
 
     /** Starts below the middle if possible, because the lowest point can be the edge of a leg's joint. */
@@ -293,7 +315,8 @@ public record Assembly(List<Part> parts) {
             boolean small = part.result.pattern().totalStitches()
                     < HEAD_FRACTION * parts.get(0).result.pattern().totalStitches();
             if (sideways && small && parts.stream().filter(p -> p.first == part.first).count() == 1) {
-                warnings.add("Part " + (i + 1) + " (" + part.place + ") has no equal on the other side, so one may have been missed." + CHECK);
+                warnings.add("Part " + (i + 1) + " (" + part.place + ") has no equal on the other side, "
+                        + "so one may have been missed." + CHECK);
             }
         }
         return warnings;

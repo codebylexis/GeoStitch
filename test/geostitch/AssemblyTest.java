@@ -93,10 +93,13 @@ class AssemblyTest {
     @Test
     void splitDoesNotDependOnTheStitchSize() {
         TriangleMesh mesh = ObjReader.read(Path.of("examples", "teddy.obj"));
-        for (double size : new double[] {0.2, 0.12, 0.1, 0.045}) {
-            Assembly result = compute(mesh, size);
+        // The last two are the sizes for 20 sc x 22 rows = 10cm and a height of 20 and 50 cm.
+        double[][] sizes = {{0.2, 0.2}, {0.12, 0.12}, {0.045, 0.045}, {0.11934, 0.10849}, {0.047736, 0.043396}};
+        for (double[] size : sizes) {
+            Assembly result = Assembly.compute(MeshValidator.validate(mesh), null, size[0], size[1],
+                    new ConjugateGradientSolver());
             assertEquals(List.of("body", "top", "lower left", "lower right", "left", "right", "upper left", "upper right"),
-                    result.parts().stream().map(Assembly.Part::place).toList(), "stitch size " + size);
+                    result.parts().stream().map(Assembly.Part::place).toList(), "stitch size " + size[0]);
             assertEquals(List.of(1, 2, 3, 3, 5, 5, 7, 7), result.parts().stream().map(Assembly.Part::first).toList());
             assertTrue(result.warnings().isEmpty(), result.warnings().toString());
         }

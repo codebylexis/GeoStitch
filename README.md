@@ -84,8 +84,8 @@ pattern for each part. Similar parts share their instructions:
 ```
 PARTS 5 and 6 (left and right, make 2): 15 rows, 267 stitches each
 ...
-Sew the open end of part 5 (left) to part 1 between rows 24 and 28, centered on stitch 15 of row 26.
-Sew the open end of part 6 (right) to part 1 between rows 23 and 27, centered on stitch 48 of row 27.
+Sew the open end of part 5 (left) to part 1 between rows 24 and 28, centered on stitch 11 of row 26.
+Sew the open end of part 6 (right) to part 1 between rows 23 and 27, centered on stitch 44 of row 27.
 ```
 
 The math, the accuracy measurements and the references are in
