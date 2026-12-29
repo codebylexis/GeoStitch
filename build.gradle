@@ -59,7 +59,7 @@ run {
     }
 }
 
-// Redraws the diagrams in docs/images from the results of the program.
+// Redraws the diagrams and the yarn rendering in docs/images from the results of the program.
 tasks.register('figures', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'geostitch.ReadmeFigures'

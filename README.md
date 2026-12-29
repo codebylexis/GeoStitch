@@ -12,6 +12,11 @@ legs or ears are split into parts, with instructions for sewing them together.
 *The viewer with [examples/teddy.obj](examples/teddy.obj), split into eight parts. Left: every
 stitch on the surface. Right: the same stitches laid out flat, one line per row.*
 
+<img src="docs/images/yarn.png" width="520" alt="Computer rendering of the teddy bear in brown and cream yarn, with one V for every stitch">
+
+*Computer rendering, not a photo: one V of yarn at the place of every stitch in the teddy's
+pattern, with a stitch size of 0.1. Nobody has crocheted it yet.*
+
 A ball gives a simple pattern. This is the start of the one for the bundled sphere:
 
 ```
@@ -28,7 +33,12 @@ Row 5: 3 sc, inc, (5 sc, inc) × 3, 2 sc [28]
 
 ## Quick start
 
-You need a JDK, version 17 or later. Everything else is downloaded on the first run.
+**Download:** get `GeoStitch.zip` from the
+[latest release](https://github.com/codebylexis/GeoStitch/releases/latest), unpack it, and run
+`bin/GeoStitch`, or `bin\GeoStitch.bat` on Windows. You need Java 17 or later.
+
+**From source:** you need a JDK, version 17 or later. Everything else is downloaded on the
+first run.
 
 ```bash
 git clone https://github.com/codebylexis/GeoStitch.git
@@ -174,7 +184,8 @@ reproduce the surface, and split the example teddy into its parts. GitHub Action
 Pushing a tag such as `v1.0` publishes a download on GitHub
 ([release.yml](.github/workflows/release.yml)).
 
-`./gradlew figures` redraws the diagrams in this file from the program's own results.
+`./gradlew figures` redraws the diagrams and the yarn rendering in this file from the
+program's own results.
 
 ### Project structure
 

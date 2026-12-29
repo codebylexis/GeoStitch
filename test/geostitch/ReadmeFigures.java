@@ -14,7 +14,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
-/** Draws the diagrams of the README as SVG files. Run with {@code ./gradlew figures}. */
+/** Draws the figures of the README. Run with {@code ./gradlew figures}. */
 public final class ReadmeFigures {
     private static final String INK = "#191919";
     private static final String SECONDARY = "#666666";
@@ -37,6 +37,7 @@ public final class ReadmeFigures {
         Path folder = Files.createDirectories(Path.of(args[0]));
         Files.writeString(folder.resolve("pipeline.svg"), new ReadmeFigures().pipeline());
         Files.writeString(folder.resolve("shaping.svg"), new ReadmeFigures().shaping());
+        YarnRendering.write(folder.resolve("yarn.png"));
     }
 
     private static Parameterization compute(TriangleMesh mesh, double size) {
